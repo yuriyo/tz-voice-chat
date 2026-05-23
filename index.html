@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Voice Assistant</title>
+    <!-- Import map must come before any type="module" scripts.
+         kokoro-js@1 bundles @huggingface/transformers as an external peer dep
+         and imports it as a bare specifier at runtime — this resolves it. -->
+    <script type="importmap">
+    {
+      "imports": {
+        "@huggingface/transformers": "/vendor/transformers/transformers.min.js"
+      }
+    }
+    </script>
+    <!-- vad-web's bundle.min.js is a webpack IIFE, not an ES module.
+         Load it (and its onnxruntime-web peer) as blocking <script> tags so
+         window.vad is available before any module script runs. -->
+    <script src="/vendor/ort/ort.wasm.min.js"></script>
+    <script src="/vendor/vad/bundle.min.js"></script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>

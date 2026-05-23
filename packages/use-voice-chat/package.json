@@ -1,0 +1,21 @@
+{
+  "name": "use-voice-chat",
+  "version": "1.0.0",
+  "description": "React hook for a full voice-chat pipeline: VAD → Whisper STT → custom AI processor → Kokoro/OpenAI/WebSpeech TTS.",
+  "type": "module",
+  "main": "./src/index.js",
+  "module": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "keywords": ["react", "hook", "voice", "chat", "speech", "stt", "tts", "whisper", "kokoro", "vad", "ai"],
+  "license": "MIT",
+  "peerDependencies": {
+    "react": ">=18",
+    "@huggingface/transformers": ">=3",
+    "@ricky0123/vad-web": ">=0.0.29"
+  },
+  "peerDependenciesMeta": {
+    "kokoro-js": { "optional": true }
+  }
+}

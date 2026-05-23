@@ -1,0 +1,10 @@
+node_modules
+/dist
+/.vite
+npm-debug.log
+Dockerfile
+docker-compose.override.yml
+.vscode
+.devcontainer/devcontainer.json
+.env
+.env.local
