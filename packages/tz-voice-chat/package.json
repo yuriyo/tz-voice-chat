@@ -1,19 +1,32 @@
 {
-  "name": "use-voice-chat",
+  "name": "tz-voice-chat",
   "version": "1.0.0",
   "description": "React hook for a full voice-chat pipeline: VAD → Whisper STT → custom AI processor → Kokoro/OpenAI/WebSpeech TTS.",
   "type": "module",
-  "main": "./src/index.js",
-  "module": "./src/index.js",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
   "exports": {
-    ".": "./src/index.js"
+    ".": {
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    },
+    "./style.css": "./dist/style.css"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "vite build",
+    "prepublishOnly": "npm run build"
   },
   "keywords": ["react", "hook", "voice", "chat", "speech", "stt", "tts", "whisper", "kokoro", "vad", "ai"],
   "license": "MIT",
   "peerDependencies": {
     "react": ">=18",
     "@huggingface/transformers": ">=3",
-    "@ricky0123/vad-web": ">=0.0.29"
+    "@ricky0123/vad-web": ">=0.0.29",
+    "kokoro-js": "*"
   },
   "peerDependenciesMeta": {
     "kokoro-js": { "optional": true }

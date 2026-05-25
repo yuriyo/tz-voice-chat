@@ -1,6 +1,6 @@
-# use-voice-chat
+# tz-voice-chat
 
-A self-contained React hook that wires together a full voice-chat pipeline:
+A self-contained React hook and UI component that wire together a full voice-chat pipeline:
 
 ```
 Microphone → VAD → Whisper STT → your AI function → Kokoro / OpenAI / WebSpeech TTS
@@ -13,7 +13,7 @@ You provide the AI logic. The hook handles everything else.
 ## Install
 
 ```bash
-npm install use-voice-chat
+npm install tz-voice-chat
 ```
 
 Peer dependencies (install separately):
@@ -29,7 +29,8 @@ npm install kokoro-js
 ## Quick start
 
 ```jsx
-import { useVoiceChat } from 'use-voice-chat';
+import { TZVoiceChat, AIAssistantButton } from 'tz-voice-chat';
+import 'tz-voice-chat/style.css';
 
 function MyApp() {
   const {
@@ -47,7 +48,7 @@ function MyApp() {
     devices,         // MediaDeviceInfo[] — audio inputs
     selectedMicId,
     setSelectedMicId,
-  } = useVoiceChat({
+  } = TZVoiceChat({
     // ── Required ─────────────────────────────────────────────────────────
     // Async generator that receives the user utterance, full conversation
     // history, and an AbortSignal. Yield response tokens/chunks.
@@ -105,7 +106,7 @@ function MyApp() {
 
 ## API
 
-### `useVoiceChat(options)`
+### `TZVoiceChat(options)`
 
 #### Required option
 
@@ -168,9 +169,12 @@ The included example app ([`src/App.jsx`](../../src/App.jsx)) demonstrates a com
 ## Infrastructure diagram
 
 ```
-useVoiceChat hook
+TZVoiceChat hook
 ├── VAD             (@ricky0123/vad-web, IIFE — loaded via <script> in index.html)
 ├── Whisper Worker  (Web Worker — @huggingface/transformers, auto-speech-recognition)
 ├── TTS Queue       (server-kokoro | kokoro | openai | webspeech)
 └── processInput    ← YOU provide this (async generator)
+
+AIAssistantButton component
+└── 5-state animated button with waveform visualiser and mic selector
 ```

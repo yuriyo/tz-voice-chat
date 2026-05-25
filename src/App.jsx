@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { TZVoiceChat, AIAssistantButton } from 'use-voice-chat';
+import { TZVoiceChat, AIAssistantButton } from 'tz-voice-chat';
 import { sendChatRequest } from './api/openaiClient.js';
 import { createLocalChatStream } from './api/localClient.js';
 
