@@ -21,7 +21,7 @@ const DEFAULT_SYSTEM_PROMPT =
   `The answers will be spoken aloud, so keep them short and natural.`;
 
 /**
- * useVoiceChat — self-contained React hook for a full voice-chat pipeline.
+ * TZVoiceChat — self-contained React hook for a full voice-chat pipeline.
  *
  * Pipeline: microphone → VAD → Whisper STT → processInput (AI) → TTS
  *
@@ -68,7 +68,7 @@ const DEFAULT_SYSTEM_PROMPT =
  *   setSelectedMicId: (id:string) => void,
  * }}
  */
-export function useVoiceChat({
+export function TZVoiceChat({
   processInput,
   systemPrompt = DEFAULT_SYSTEM_PROMPT,
   ttsProvider = 'server-kokoro',
@@ -291,7 +291,7 @@ export function useVoiceChat({
         audioCtx.createMediaStreamSource(stream).connect(analyser);
         setLiveAnalyser(analyser);
       } catch (vizErr) {
-        console.warn('[useVoiceChat] waveform analyser unavailable:', vizErr);
+        console.warn('[TZVoiceChat] waveform analyser unavailable:', vizErr);
       }
 
       vadRef.current = await createMicVAD({
@@ -312,7 +312,7 @@ export function useVoiceChat({
         deviceId: selectedMicId || undefined,
       });
     } catch (err) {
-      console.error('[useVoiceChat] startListening failed:', err);
+      console.error('[TZVoiceChat] startListening failed:', err);
       setError('Microphone access failed. Allow audio permissions and refresh.');
       setStatus(STATES.IDLE);
       setMicEnabled(false);

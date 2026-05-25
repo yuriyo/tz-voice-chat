@@ -1,0 +1,342 @@
+// ═══════════════════════════════════════════════════════════════
+//   AIAssistantButton.scss
+//   All color + size values come from CSS custom properties
+//   computed by the component from its props. SCSS handles
+//   layout, animation, and structure only.
+// ═══════════════════════════════════════════════════════════════
+
+$btn-base-shadow: 0 4px 18px rgba(0, 0, 0, 0.4);
+
+// ── Root container ───────────────────────────────────────────
+.ai-btn-root {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  position: relative;
+  user-select: none;
+  padding-bottom: 5px;
+}
+
+// ── Outer pulse rings ─────────────────────────────────────────
+.ai-btn-rings {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: var(--tz-size);
+  height: var(--tz-size);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.ai-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 1px solid transparent;
+}
+
+@keyframes ai-ring-expand {
+  0%   { transform: scale(1);    opacity: 1; }
+  100% { transform: scale(1.65); opacity: 0; }
+}
+
+.ai-btn-rings--idle {
+  .ai-ring--1 { border-color: var(--tz-a-28); animation: ai-ring-expand 2.8s ease-out infinite; }
+  .ai-ring--2 { display: none; }
+}
+
+.ai-btn-rings--listening {
+  .ai-ring--1 { border-color: var(--tz-a-60); animation: ai-ring-expand 1.8s ease-out infinite; }
+  .ai-ring--2 { border-color: var(--tz-a-32); animation: ai-ring-expand 1.8s ease-out 0.55s infinite; }
+}
+
+.ai-btn-rings--transcribing {
+  .ai-ring--1 { border-color: var(--tz-a-50); animation: ai-ring-expand 1.4s ease-out infinite; }
+  .ai-ring--2 { display: none; }
+}
+
+.ai-btn-rings--thinking {
+  .ai-ring--1 { border-color: var(--tz-a-34); animation: ai-ring-expand 2.0s ease-out infinite; }
+  .ai-ring--2 { display: none; }
+}
+
+.ai-btn-rings--speaking {
+  .ai-ring--1 { border-color: var(--tz-a-68); animation: ai-ring-expand 1.1s ease-out infinite; }
+  .ai-ring--2 { border-color: var(--tz-a-38); animation: ai-ring-expand 1.1s ease-out 0.35s infinite; }
+}
+
+// ── Main button ───────────────────────────────────────────────
+.ai-btn {
+  position: relative;
+  z-index: 1;
+  width: var(--tz-size);
+  height: var(--tz-size);
+  border-radius: 50%;
+  border: 2px solid transparent;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition:
+    background 0.3s ease,
+    border-color 0.3s ease,
+    box-shadow 0.3s ease,
+    transform 0.15s ease;
+  -webkit-tap-highlight-color: transparent;
+
+  &:hover:not(:disabled) { transform: scale(1.045); }
+  &:active:not(:disabled) { transform: scale(0.97); }
+  &:disabled              { cursor: not-allowed; opacity: 0.5; }
+
+  &__hover-stop {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.8);
+    opacity: 0;
+    background: rgba(0, 0, 0, 0.38);
+    transition: opacity 0.2s;
+    border-radius: 50%;
+    pointer-events: none;
+  }
+
+  &:hover:not(:disabled) &__hover-stop { opacity: 1; }
+
+  // ── State: off ──────────────────────────────────────────────
+  &--off {
+    background: var(--tz-u-d30);
+    border-color: var(--tz-u-30);
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
+    color: var(--tz-u);
+
+    &:hover:not(:disabled) {
+      border-color: var(--tz-u-55);
+      color: var(--tz-u-l18);
+    }
+  }
+
+  // ── State: idle (active, awaiting voice) ────────────────────
+  &--idle {
+    background: radial-gradient(circle at 42% 38%, var(--tz-a-d42), var(--tz-a-d42));
+    border-color: var(--tz-a-30);
+    box-shadow: 0 0 22px var(--tz-a-25), $btn-base-shadow;
+    color: var(--tz-a-l20);
+  }
+
+  // ── State: listening ────────────────────────────────────────
+  &--listening {
+    background: radial-gradient(circle at 42% 38%, var(--tz-a-d22), var(--tz-a-d30));
+    border-color: var(--tz-a-50);
+    box-shadow: 0 0 28px var(--tz-a-50), $btn-base-shadow;
+    color: var(--tz-a-l30);
+  }
+
+  // ── State: transcribing ─────────────────────────────────────
+  &--transcribing {
+    background: radial-gradient(circle at 42% 38%, var(--tz-a-d15), var(--tz-a-d22));
+    border-color: var(--tz-a-45);
+    box-shadow: 0 0 30px var(--tz-a-55), $btn-base-shadow;
+    color: var(--tz-a-l8);
+  }
+
+  // ── State: thinking ─────────────────────────────────────────
+  &--thinking {
+    background: radial-gradient(circle at 42% 38%, var(--tz-a-d30), var(--tz-a-d42));
+    border-color: var(--tz-a-35);
+    box-shadow: 0 0 26px var(--tz-a-50), $btn-base-shadow;
+    color: var(--tz-a-l20);
+  }
+
+  // ── State: speaking ─────────────────────────────────────────
+  &--speaking {
+    background: radial-gradient(circle at 42% 38%, var(--tz-a-d8), var(--tz-a-d15));
+    border-color: var(--tz-a-55);
+    box-shadow: 0 0 32px var(--tz-a-65), $btn-base-shadow;
+    color: var(--tz-a-l30);
+  }
+
+  // ── Mic icon ─────────────────────────────────────────────────
+  &__mic {
+    width: 23px;
+    height: 23px;
+    opacity: 0.9;
+    flex-shrink: 0;
+  }
+
+  // ── Waveform canvas (listening) ──────────────────────────────
+  &__canvas {
+    display: block;
+    max-width: 58px;
+    // Bar hue/sat/lit vars cascade from root via component style=""
+  }
+
+  // ── Bars (transcribing / speaking) ───────────────────────────
+  &__bars {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+
+    span {
+      display: block;
+      width: 4px;
+      border-radius: 2px;
+      transform-origin: center;
+    }
+
+    &--transcribing {
+      height: 37px;
+
+      span {
+        height: 31px;
+        background: linear-gradient(180deg, var(--tz-a-l20), var(--tz-a-d8));
+        animation: ai-bar-transcribe 0.85s ease-in-out infinite;
+      }
+    }
+
+    &--speaking {
+      height: 37px;
+
+      span {
+        height: 31px;
+        background: linear-gradient(180deg, var(--tz-a-l30), var(--tz-a));
+        animation: ai-bar-speak 0.55s ease-in-out infinite;
+      }
+    }
+  }
+
+  // ── Dots (thinking) ──────────────────────────────────────────
+  &__dots {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+
+    span {
+      display: block;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--tz-a-l20);
+      animation: ai-dot-think 1.1s ease-in-out infinite;
+    }
+  }
+}
+
+@keyframes ai-bar-transcribe {
+  0%, 100% { transform: scaleY(0.1);  opacity: 0.35; }
+  50%       { transform: scaleY(1);   opacity: 1;    }
+}
+
+@keyframes ai-bar-speak {
+  0%, 100% { transform: scaleY(0.18); }
+  50%       { transform: scaleY(1);   }
+}
+
+@keyframes ai-dot-think {
+  0%, 60%, 100% { transform: translateY(0);     opacity: 0.4; }
+  30%            { transform: translateY(-10px); opacity: 1;   }
+}
+
+// ── Microphone device selector ───────────────────────────────
+.ai-mic-sel {
+  position: relative;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(4px);
+  transition: opacity 0.18s, visibility 0.18s, transform 0.18s;
+
+  .ai-btn-root:hover &,
+  &.open {
+    opacity: 1;
+    visibility: visible;
+    transform: translateY(0);
+  }
+
+  &__trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 11px;
+    border-radius: 999px;
+    background: var(--tz-u-d30-a85);
+    border: 1px solid var(--tz-u-l18-a18);
+    color: var(--tz-u-l18);
+    font-size: 0.73rem;
+    cursor: pointer;
+    transition: background 0.18s, border-color 0.18s, color 0.18s;
+    white-space: nowrap;
+    max-width: 200px;
+
+    &:hover {
+      background: var(--tz-u-d22-a90);
+      border-color: var(--tz-u-l18-a32);
+      color: var(--tz-u-l37);
+    }
+  }
+
+  &__label {
+    max-width: 130px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &__caret {
+    transition: transform 0.2s;
+    flex-shrink: 0;
+    opacity: 0.7;
+
+    &.open { transform: rotate(180deg); }
+  }
+
+  &__menu {
+    position: absolute;
+    bottom: calc(100% + 7px);
+    left: 50%;
+    transform: translateX(-50%);
+    min-width: 220px;
+    background: var(--tz-u-d30);
+    border: 1px solid var(--tz-u-l18-a20);
+    border-radius: 10px;
+    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.55);
+    overflow: hidden;
+    z-index: 200;
+    list-style: none;
+    margin: 0;
+    padding: 4px;
+  }
+
+  &__option {
+    display: block;
+    width: 100%;
+    padding: 8px 12px;
+    text-align: left;
+    font-size: 0.8rem;
+    color: var(--tz-u-l37);
+    border-radius: 7px;
+    background: none;
+    border: none;
+    cursor: pointer;
+    transition: background 0.15s;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+
+    &:hover {
+      background: rgba(59, 130, 246, 0.14);
+      color: #e2e8f0;
+    }
+
+    &.selected {
+      background: rgba(59, 130, 246, 0.2);
+      color: #93c5fd;
+
+      &::before { content: '✓ '; }
+    }
+  }
+}

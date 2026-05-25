@@ -27,6 +27,7 @@
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.4.0",
+    "sass": "^1.99.0",
     "use-voice-chat": "*",
     "vite": "^5.4.1"
   }

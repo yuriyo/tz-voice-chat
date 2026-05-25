@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
-import './AIAssistantButton.css';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import './AIAssistantButton.scss';
+import { adjustLightness, hexToRgba, withAlpha } from './colorUtils.js';
 
-const BAR_COUNT = 18;
+const BAR_COUNT = 10;
 
 /** Live waveform bars rendered on a canvas — displayed inside the button when LISTENING. */
 function WaveformCanvas({ analyser }) {
@@ -19,6 +20,13 @@ function WaveformCanvas({ analyser }) {
     const data = new Uint8Array(bufLen);
     const step = Math.max(1, Math.floor(bufLen / BAR_COUNT));
 
+    const cs = getComputedStyle(canvas);
+    const hue      = +cs.getPropertyValue('--bar-hue');
+    const hueRange = +cs.getPropertyValue('--bar-hue-range');
+    const sat      = +cs.getPropertyValue('--bar-sat');
+    const lit      = +cs.getPropertyValue('--bar-lit');
+    const litRange = +cs.getPropertyValue('--bar-lit-range');
+
     const draw = () => {
       frameRef.current = requestAnimationFrame(draw);
       analyser.getByteFrequencyData(data);
@@ -29,7 +37,7 @@ function WaveformCanvas({ analyser }) {
       for (let i = 0; i < BAR_COUNT; i++) {
         const v = data[i * step] / 255;
         const bh = Math.max(3, v * h * 0.88);
-        ctx.fillStyle = `hsl(${210 + v * 40}, 85%, ${48 + v * 22}%)`;
+        ctx.fillStyle = `hsl(${hue + v * hueRange}, ${sat}%, ${lit + v * litRange}%)`;
         ctx.beginPath();
         ctx.roundRect(i * (bw + 2), (h - bh) / 2, bw, bh, [2]);
         ctx.fill();
@@ -43,8 +51,8 @@ function WaveformCanvas({ analyser }) {
 }
 
 /**
- * AIAssistantButton — large circular toggle button with state animations inside
- * and a microphone device selector below.
+ * AIAssistantButton — circular toggle button with 5-state animations and
+ * a microphone device selector. All visual properties are configurable via props.
  *
  * Props:
  *   status         — 'idle' | 'listening' | 'transcribing' | 'thinking' | 'speaking'
@@ -52,9 +60,18 @@ function WaveformCanvas({ analyser }) {
  *   loading        — whether models are still loading (disables button)
  *   analyser       — AnalyserNode | null — drives waveform canvas when LISTENING
  *   onToggle       — () => void
- *   devices        — MediaDeviceInfo[] — audio input devices (enumerated by parent)
+ *   devices        — MediaDeviceInfo[] — audio input devices
  *   selectedMicId  — currently selected device ID ('' = default)
  *   onDeviceChange — (deviceId: string) => void
+ *
+ *   accentColor    — main accent color (default: '#f97316' orange)
+ *   uiColor        — inactive / UI chrome color (default: '#64748b' slate)
+ *   size           — button diameter in px (default: 70)
+ *   barHue         — waveform bar base hue (default: 25)
+ *   barHueRange    — waveform bar hue spread (default: 20)
+ *   barSat         — waveform bar saturation % (default: 88)
+ *   barLit         — waveform bar lightness % (default: 65)
+ *   barLitRange    — waveform bar lightness spread (default: 20)
  */
 export function AIAssistantButton({
   status = 'idle',
@@ -65,11 +82,19 @@ export function AIAssistantButton({
   devices = [],
   selectedMicId = '',
   onDeviceChange,
+  // ── Theming ────────────────────────────────────────────────
+  accentColor = '#f97316',
+  uiColor     = '#64748b',
+  size        = 70,
+  barHue      = 25,
+  barHueRange = 20,
+  barSat      = 88,
+  barLit      = 65,
+  barLitRange = 20,
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef(null);
 
-  // Close the device menu when clicking outside.
   useEffect(() => {
     if (!menuOpen) return;
     function onOutside(e) {
@@ -84,14 +109,75 @@ export function AIAssistantButton({
     setMenuOpen(false);
   }
 
+  // Precompute all CSS custom properties from accent + UI colors.
+  const cssVars = useMemo(() => {
+    const ad8  = adjustLightness(accentColor, -8);
+    const ad15 = adjustLightness(accentColor, -15);
+    const ad22 = adjustLightness(accentColor, -22);
+    const ad30 = adjustLightness(accentColor, -30);
+    const ad42 = adjustLightness(accentColor, -42);
+    const al8  = adjustLightness(accentColor,  8);
+    const al20 = adjustLightness(accentColor, 20);
+    const al30 = adjustLightness(accentColor, 30);
+    const ud22 = adjustLightness(uiColor, -22);
+    const ud30 = adjustLightness(uiColor, -30);
+    const ul18 = adjustLightness(uiColor,  18);
+    const ul37 = adjustLightness(uiColor,  37);
+    return {
+      '--tz-size':        `${size}px`,
+      // Accent shades
+      '--tz-a':           accentColor,
+      '--tz-a-d8':        ad8,
+      '--tz-a-d15':       ad15,
+      '--tz-a-d22':       ad22,
+      '--tz-a-d30':       ad30,
+      '--tz-a-d42':       ad42,
+      '--tz-a-l8':        al8,
+      '--tz-a-l20':       al20,
+      '--tz-a-l30':       al30,
+      // Accent + alpha
+      '--tz-a-25':        hexToRgba(accentColor, 0.25),
+      '--tz-a-28':        hexToRgba(accentColor, 0.28),
+      '--tz-a-30':        hexToRgba(accentColor, 0.30),
+      '--tz-a-32':        hexToRgba(accentColor, 0.32),
+      '--tz-a-34':        hexToRgba(accentColor, 0.34),
+      '--tz-a-35':        hexToRgba(accentColor, 0.35),
+      '--tz-a-38':        hexToRgba(accentColor, 0.38),
+      '--tz-a-45':        hexToRgba(accentColor, 0.45),
+      '--tz-a-50':        hexToRgba(accentColor, 0.50),
+      '--tz-a-55':        hexToRgba(accentColor, 0.55),
+      '--tz-a-60':        hexToRgba(accentColor, 0.60),
+      '--tz-a-65':        hexToRgba(accentColor, 0.65),
+      '--tz-a-68':        hexToRgba(accentColor, 0.68),
+      // UI shades
+      '--tz-u':           uiColor,
+      '--tz-u-d22':       ud22,
+      '--tz-u-d30':       ud30,
+      '--tz-u-l18':       ul18,
+      '--tz-u-l37':       ul37,
+      // UI + alpha
+      '--tz-u-30':        hexToRgba(uiColor, 0.30),
+      '--tz-u-55':        hexToRgba(uiColor, 0.55),
+      '--tz-u-d30-a85':   withAlpha(ud30, 0.85),
+      '--tz-u-l18-a18':   withAlpha(ul18, 0.18),
+      '--tz-u-l18-a20':   withAlpha(ul18, 0.20),
+      '--tz-u-l18-a32':   withAlpha(ul18, 0.32),
+      '--tz-u-d22-a90':   withAlpha(ud22, 0.90),
+      // Waveform bar colors (cascade to canvas via getComputedStyle)
+      '--bar-hue':        barHue,
+      '--bar-hue-range':  barHueRange,
+      '--bar-sat':        barSat,
+      '--bar-lit':        barLit,
+      '--bar-lit-range':  barLitRange,
+    };
+  }, [accentColor, uiColor, size, barHue, barHueRange, barSat, barLit, barLitRange]);
+
   const currentLabel =
     devices.find(d => d.deviceId === selectedMicId)?.label ||
     (selectedMicId ? `Mic ${selectedMicId.slice(0, 6)}…` : 'Default mic');
 
-  // CSS class suffix drives button colours and outer rings.
   const btnState = active ? status : 'off';
 
-  // Inner animation content changes with state.
   let inner;
   if (!active || status === 'idle') {
     inner = (
@@ -128,8 +214,7 @@ export function AIAssistantButton({
   }
 
   return (
-    <div className="ai-btn-root">
-      {/* Expanding pulse rings — state-coloured, visible when active */}
+    <div className="ai-btn-root" style={cssVars}>
       <div className={`ai-btn-rings ai-btn-rings--${btnState}`} aria-hidden="true">
         <span className="ai-ring ai-ring--1" />
         <span className="ai-ring ai-ring--2" />
@@ -143,11 +228,9 @@ export function AIAssistantButton({
         aria-pressed={active}
       >
         {inner}
-        {/* Hover overlay: faint stop indicator when active */}
         {active && <span className="ai-btn__hover-stop" aria-hidden="true">■</span>}
       </button>
 
-      {/* Microphone device selector — hidden until hover, stays visible when open */}
       <div className={`ai-mic-sel${menuOpen ? ' open' : ''}`} ref={menuRef}>
         <button
           className="ai-mic-sel__trigger"

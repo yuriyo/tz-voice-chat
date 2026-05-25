@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { useVoiceChat } from 'use-voice-chat';
+import { TZVoiceChat, AIAssistantButton } from 'use-voice-chat';
 import { sendChatRequest } from './api/openaiClient.js';
 import { createLocalChatStream } from './api/localClient.js';
-import { AIAssistantButton } from './components/AIAssistantButton.jsx';
 
 function App() {
   const [appLoading, setAppLoading] = useState(true);
@@ -79,7 +78,7 @@ function App() {
     };
   }, []);
 
-  const chat = useVoiceChat({
+  const chat = TZVoiceChat({
     processInput: async function* (text, history, signal) {
       if (processInputRef.current) yield* processInputRef.current(text, history, signal);
     },
