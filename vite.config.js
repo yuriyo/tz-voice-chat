@@ -1,20 +1,8 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
-import { resolve } from 'path';
-import { fileURLToPath } from 'url';
-
-const __dirname = fileURLToPath(new URL('.', import.meta.url));
 
 export default defineConfig({
   plugins: [react()],
-  resolve: {
-    // In the workspace, always resolve the package from source so the app's
-    // Vite handles JSX/SCSS/workers directly instead of re-processing pre-built
-    // dist/ artifacts.  External npm consumers see dist/ as usual.
-    alias: {
-      'tz-voice-chat': resolve(__dirname, 'packages/tz-voice-chat/src/index.js'),
-    },
-  },
   server: {
     port: 5173,
     proxy: {

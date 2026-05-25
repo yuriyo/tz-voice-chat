@@ -315,7 +315,7 @@ function xe({
         Q.current = new Worker(
           new URL(
             /* @vite-ignore */
-            "/assets/whisperWorker-BJuP9cl9.js",
+            "./assets/whisperWorker-BJuP9cl9.js",
             import.meta.url
           ),
           { type: "module" }

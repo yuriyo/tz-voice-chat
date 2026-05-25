@@ -1,6 +1,6 @@
 {
   "name": "tz-voice-chat",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "React hook for a full voice-chat pipeline: VAD → Whisper STT → custom AI processor → Kokoro/OpenAI/WebSpeech TTS.",
   "type": "module",
   "main": "./dist/index.cjs",
