@@ -9,6 +9,7 @@ function App() {
   const [llmProgress, setLlmProgress] = useState(0);
   const [apiKeyNote, setApiKeyNote] = useState('');
   const [voiceChatConfig, setVoiceChatConfig] = useState({});
+  const [manualInput, setManualInput] = useState('');
   const processInputRef = useRef(null);
   const llmWorkerRef = useRef(null);
   const transcriptEndRef = useRef(null);
@@ -90,6 +91,7 @@ function App() {
     status, loading, progress, error,
     transcript, streamingMessage,
     micEnabled, startListening, stopListening,
+    submitText,
     liveAnalyser, devices, selectedMicId, setSelectedMicId,
   } = chat;
 
@@ -135,6 +137,27 @@ function App() {
             devices={devices}
             selectedMicId={selectedMicId}
             onDeviceChange={setSelectedMicId}
+            inputData={manualInput}
+            sendData={(text) => {
+              setManualInput('');
+              submitText(text);
+            }}
+          />
+        </div>
+        <div className="manual-input-row">
+          <input
+            type="text"
+            className="manual-input"
+            value={manualInput}
+            onChange={e => setManualInput(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === 'Enter' && manualInput.trim()) {
+                setManualInput('');
+                submitText(manualInput);
+              }
+            }}
+            placeholder="Type a message…"
+            disabled={combinedLoading}
           />
         </div>
         <p className="note">{combinedLoading

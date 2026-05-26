@@ -72,6 +72,12 @@ function WaveformCanvas({ analyser }) {
  *   barSat         — waveform bar saturation % (default: 88)
  *   barLit         — waveform bar lightness % (default: 65)
  *   barLitRange    — waveform bar lightness spread (default: 20)
+ *
+ *   inputData      — string set externally (e.g. from a text input). When
+ *                    non-empty/non-whitespace the button enters 'ready' state
+ *                    and shows a send icon. Clicking calls sendData(inputData).
+ *   sendData       — (text: string) => void  called when button is clicked in
+ *                    'ready' state. Parent is responsible for clearing inputData.
  */
 export function AIAssistantButton({
   status = 'idle',
@@ -82,6 +88,9 @@ export function AIAssistantButton({
   devices = [],
   selectedMicId = '',
   onDeviceChange,
+  // ── Manual input ───────────────────────────────────────────
+  inputData = '',
+  sendData,
   // ── Theming ────────────────────────────────────────────────
   accentColor = '#f97316',
   uiColor     = '#64748b',
@@ -176,13 +185,25 @@ export function AIAssistantButton({
     devices.find(d => d.deviceId === selectedMicId)?.label ||
     (selectedMicId ? `Mic ${selectedMicId.slice(0, 6)}…` : 'Default mic');
 
-  const btnState = active ? status : 'off';
+  const hasInput = inputData.trim().length > 0;
+  const btnState = hasInput ? 'ready' : (active ? status : 'off');
 
   let inner;
-  if (!active || status === 'idle') {
+  if (hasInput) {
     inner = (
       <svg className="ai-btn__mic" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-        <path d="M12 1a4 4 0 0 1 4 4v6a4 4 0 0 1-8 0V5a4 4 0 0 1 4-4zm6 10a1 1 0 0 1 2 0 8 8 0 0 1-7 7.94V21h2a1 1 0 0 1 0 2H9a1 1 0 0 1 0-2h2v-2.06A8 8 0 0 1 4 11a1 1 0 0 1 2 0 6 6 0 0 0 12 0z"/>
+        <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/>
+      </svg>
+    );
+  } else if (!active || status === 'idle') {
+    inner = (
+      <svg className="ai-btn__mic" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        {/* Mic — centered, slightly muted so sparkles pop */}
+        <path fillOpacity="0.52" d="M12 1a4 4 0 0 1 4 4v6a4 4 0 0 1-8 0V5a4 4 0 0 1 4-4zm6 10a1 1 0 0 1 2 0 8 8 0 0 1-7 7.94V21h2a1 1 0 0 1 0 2H9a1 1 0 0 1 0-2h2v-2.06A8 8 0 0 1 4 11a1 1 0 0 1 2 0 6 6 0 0 0 12 0z"/>
+        {/* Large sparkle — overlaid upper-right on mic body */}
+        <path fill="white" fillOpacity="0.98" d="M14.5 0L15.65 3.45L19.1 4.6L15.65 5.75L14.5 9.2L13.35 5.75L9.9 4.6L13.35 3.45Z"/>
+        {/* Small sparkle — mid-right accent */}
+        <path fill="white" fillOpacity="0.88" d="M19 8.62L19.75 10.75L21.88 11.5L19.75 12.25L19 14.38L18.25 12.25L16.12 11.5L18.25 10.75Z"/>
       </svg>
     );
   } else if (status === 'listening') {
@@ -223,12 +244,12 @@ export function AIAssistantButton({
       <button
         className={`ai-btn ai-btn--${btnState}`}
         disabled={loading}
-        onClick={onToggle}
-        aria-label={active ? 'Stop assistant' : 'Start assistant'}
-        aria-pressed={active}
+        onClick={hasInput ? () => sendData?.(inputData) : onToggle}
+        aria-label={hasInput ? 'Send message' : (active ? 'Stop assistant' : 'Start assistant')}
+        aria-pressed={hasInput ? undefined : active}
       >
         {inner}
-        {active && <span className="ai-btn__hover-stop" aria-hidden="true">■</span>}
+        {active && !hasInput && <span className="ai-btn__hover-stop" aria-hidden="true">■</span>}
       </button>
 
       <div className={`ai-mic-sel${menuOpen ? ' open' : ''}`} ref={menuRef}>

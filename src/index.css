@@ -129,6 +129,27 @@ button {
   padding: 12px 0 8px;
 }
 
+.manual-input-row {
+  display: flex;
+  padding: 4px 0 8px;
+}
+
+.manual-input {
+  flex: 1;
+  padding: 9px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.07);
+  color: inherit;
+  font-size: 0.9rem;
+  outline: none;
+  transition: border-color 0.18s, background 0.18s;
+
+  &::placeholder { opacity: 0.45; }
+  &:focus { border-color: rgba(249, 115, 22, 0.55); background: rgba(255, 255, 255, 0.1); }
+  &:disabled { opacity: 0.4; cursor: not-allowed; }
+}
+
 .mic-btn {
   position: relative;
   width: 58px;

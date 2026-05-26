@@ -67,6 +67,11 @@ $btn-base-shadow: 0 4px 18px rgba(0, 0, 0, 0.4);
   .ai-ring--2 { border-color: var(--tz-a-38); animation: ai-ring-expand 1.1s ease-out 0.35s infinite; }
 }
 
+.ai-btn-rings--ready {
+  .ai-ring--1 { border-color: var(--tz-a-55); animation: ai-ring-expand 1.6s ease-out infinite; }
+  .ai-ring--2 { display: none; }
+}
+
 // ── Main button ───────────────────────────────────────────────
 .ai-btn {
   position: relative;
@@ -110,22 +115,22 @@ $btn-base-shadow: 0 4px 18px rgba(0, 0, 0, 0.4);
 
   // ── State: off ──────────────────────────────────────────────
   &--off {
-    background: var(--tz-u-d30);
-    border-color: var(--tz-u-30);
-    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
-    color: var(--tz-u);
+    background: radial-gradient(circle at 42% 38%, var(--tz-a-d22), var(--tz-a-d30));
+    border-color: var(--tz-a-30);
+    box-shadow: 0 0 16px var(--tz-a-25), $btn-base-shadow;
+    color: var(--tz-a-l20);
 
     &:hover:not(:disabled) {
-      border-color: var(--tz-u-55);
-      color: var(--tz-u-l18);
+      border-color: var(--tz-a-55);
+      color: var(--tz-a-l30);
     }
   }
 
   // ── State: idle (active, awaiting voice) ────────────────────
   &--idle {
-    background: radial-gradient(circle at 42% 38%, var(--tz-a-d42), var(--tz-a-d42));
-    border-color: var(--tz-a-30);
-    box-shadow: 0 0 22px var(--tz-a-25), $btn-base-shadow;
+    background: radial-gradient(circle at 42% 38%, var(--tz-a-d8), var(--tz-a-d22));
+    border-color: var(--tz-a-50);
+    box-shadow: 0 0 26px var(--tz-a-35), $btn-base-shadow;
     color: var(--tz-a-l20);
   }
 
@@ -160,11 +165,23 @@ $btn-base-shadow: 0 4px 18px rgba(0, 0, 0, 0.4);
     box-shadow: 0 0 32px var(--tz-a-65), $btn-base-shadow;
     color: var(--tz-a-l30);
   }
+  // ── State: ready (manual input pending send) ─────────────────
+  &--ready {
+    background: radial-gradient(circle at 42% 38%, var(--tz-a-d8), var(--tz-a-d22));
+    border-color: var(--tz-a-65);
+    box-shadow: 0 0 28px var(--tz-a-50), $btn-base-shadow;
+    color: var(--tz-a-l30);
 
+    .ai-btn__mic {
+      // send arrow: slightly smaller than the AI icon
+      width: calc(var(--tz-size) * 0.5);
+      height: calc(var(--tz-size) * 0.5);
+    }
+  }
   // ── Mic icon ─────────────────────────────────────────────────
   &__mic {
-    width: 23px;
-    height: 23px;
+    width: calc(var(--tz-size) * 0.65);
+    height: calc(var(--tz-size) * 0.65);
     opacity: 0.9;
     flex-shrink: 0;
   }

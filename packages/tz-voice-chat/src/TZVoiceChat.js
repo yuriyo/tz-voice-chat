@@ -62,6 +62,7 @@ const DEFAULT_SYSTEM_PROMPT =
  *   startListening: () => Promise<void>,
  *   stopListening: () => void,
  *   speak: (text:string) => void,
+ *   submitText: (text:string) => void,
  *   liveAnalyser: AnalyserNode|null,
  *   devices: MediaDeviceInfo[],
  *   selectedMicId: string,
@@ -373,6 +374,8 @@ export function TZVoiceChat({
     stopListening,
     /** Directly synthesise and play text via the configured TTS provider. */
     speak,
+    /** Submit text as a user message, triggering the full AI → TTS pipeline (same as voice transcription). */
+    submitText: onTranscript,
     /** AnalyserNode for real-time waveform rendering, or null when mic is off. */
     liveAnalyser,
     /** Available audio input devices (updated on permission grant). */
