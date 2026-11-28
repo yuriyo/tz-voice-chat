@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Voice Assistant</title>
+    <!-- Import map must come before any type="module" scripts: kokoro-js imports
+         @huggingface/transformers as a bare specifier at runtime. -->
+    <script type="importmap">
+    {
+      "imports": {
+        "@huggingface/transformers": "/vendor/transformers/transformers.min.js"
+      }
+    }
+    </script>
+    <!-- vad-web's bundle is a webpack IIFE: load it (and onnxruntime-web) as blocking
+         scripts so window.vad exists before the app starts. Served by the CLI from node_modules. -->
+    <script src="/vendor/ort/ort.wasm.min.js"></script>
+    <script src="/vendor/vad/bundle.min.js"></script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="./main.jsx"></script>
+  </body>
+</html>

@@ -1,211 +1,669 @@
 # tz-voice-chat
 
-A self-contained React hook and UI component that wire together a full voice-chat pipeline:
+A complete **voice assistant** you can run in one command, and the building blocks to make your own:
 
 ```
-Microphone → VAD → Whisper STT → your AI function → Kokoro / OpenAI / WebSpeech TTS
+Microphone → VAD → speech-to-text → your chat logic (or an LLM) → text-to-speech → speaker
 ```
 
-You provide the AI logic. The hook handles everything else.
+- **Run it now:** `npx tz-voice-chat` — a ready web app with a Settings page. No `.env`, no code.
+- **Make it yours:** React hooks and components for the browser, plus an Express router for the server. Replace any stage — in particular the "chat logic" — with your own.
+- **Pick your providers:** every stage works locally for free *or* in the cloud, switchable at runtime.
 
----
+| Stage | Local · free | Cloud |
+|---|---|---|
+| Speech-to-text | Whisper in the browser | OpenAI transcription, ElevenLabs Scribe |
+| Chat | In-browser SmolLM2 (slow and simple), any OpenAI-compatible server (Ollama, LM Studio, vLLM, on-premise) | OpenRouter, OpenAI, Anthropic (Claude), Hugging Face |
+| Text-to-speech | Kokoro (browser or server), Web Speech API | OpenAI, ElevenLabs |
 
-## Install
+## Contents
 
-```bash
-npm install tz-voice-chat
-```
-
-Peer dependencies (install separately):
-
-```bash
-npm install react @huggingface/transformers @ricky0123/vad-web
-# Optional — only for ttsProvider: 'kokoro' (browser-side synthesis):
-npm install kokoro-js
-```
+1. [Quick start](#quick-start)
+2. [Architecture overview](#architecture-overview) — the big picture, **why a server is needed**, one conversation turn, the state machine
+3. [Components](#components) — what each piece does and where it lives
+4. [Build your own chat](#build-your-own-chat) — a complete, tested project, step by step
+5. [Reference](#reference) — hooks, components, server API, settings
+6. [Troubleshooting](#troubleshooting)
 
 ---
 
 ## Quick start
 
-```jsx
-import { TZVoiceChat, AIAssistantButton } from 'tz-voice-chat';
-import 'tz-voice-chat/style.css';
+```bash
+npx tz-voice-chat            # then open http://127.0.0.1:3000
+```
 
-function MyApp() {
-  const {
-    status,          // 'idle' | 'listening' | 'transcribing' | 'thinking' | 'speaking'
-    loading,         // true while Whisper + TTS models are loading
-    progress,        // { whisper: 0–1, kokoro: 0–1 }
-    error,
-    transcript,      // [{ role, content, time }]
-    streamingMessage,// partial assistant response, or null
-    micEnabled,
-    startListening,
-    stopListening,
-    speak,           // speak(text) — directly synthesise any text
-    liveAnalyser,    // AnalyserNode for waveform UI, or null
-    devices,         // MediaDeviceInfo[] — audio inputs
-    selectedMicId,
-    setSelectedMicId,
-  } = TZVoiceChat({
-    // ── Required ─────────────────────────────────────────────────────────
-    // Async generator that receives the user utterance, full conversation
-    // history, and an AbortSignal. Yield response tokens/chunks.
-    processInput: async function* (text, history, signal) {
-      const res = await fetch('/api/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ messages: history }),
-        signal,
-      });
-      const reader = res.body.getReader();
-      const dec = new TextDecoder();
-      let buf = '';
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buf += dec.decode(value, { stream: true });
-        const lines = buf.split('\n');
-        buf = lines.pop();
-        for (const line of lines) {
-          const data = line.replace(/^data:\s*/, '');
-          if (data === '[DONE]') return;
-          try { const token = JSON.parse(data).choices?.[0]?.delta?.content; if (token) yield token; }
-          catch (_) {}
-        }
-      }
-    },
+Requires Node 18+ and a modern browser. Defaults work without any keys: Whisper `small.en` for speech-to-text, Kokoro (`af_bella`) for text-to-speech — both on WebGPU — and the in-browser SmolLM2 model for chat. The first load downloads the models (hundreds of MB).
 
-    // ── Optional ─────────────────────────────────────────────────────────
-    ttsProvider: 'server-kokoro',   // 'server-kokoro' | 'kokoro' | 'openai' | 'webspeech'
-    ttsVoice: 'af_bella',
-    ttsServerUrl: '/api/tts',       // POST endpoint for server-side TTS
-    whisperModel: 'onnx-community/whisper-tiny.en',
-    whisperDtype: 'q8',
-    whisperDevice: 'cpu',           // 'cpu' | 'webgpu'
-    modelProxyUrl: '/api/models/',  // proxies HuggingFace model downloads
-  });
+Open the **Settings** page (gear icon) to choose a better chat model (OpenAI, Claude, Ollama…), cloud speech, voices and so on. Changes are saved and applied immediately — no restart. If something required is missing (say an API key for the provider you picked), a notice tells you what.
 
-  return (
-    <div>
-      <p>Status: {status}</p>
-      <button onClick={micEnabled ? stopListening : startListening} disabled={loading}>
-        {micEnabled ? 'Stop' : 'Start'}
-      </button>
-      <button onClick={() => speak('Hello! How can I help you?')}>Say hello</button>
-      {transcript.map((msg, i) => (
-        <p key={i}><b>{msg.role}</b>: {msg.content}</p>
-      ))}
-    </div>
-  );
-}
+```
+-p, --port <n>         Port (default $PORT or 3000)
+    --host <addr>      Address to bind (default 127.0.0.1)
+    --settings <file>  Settings file (default ~/.tz-voice-chat/settings.json, or $TZ_VOICE_CHAT_SETTINGS)
+```
+
+- **Export / Import** on the Settings page saves/loads every setting as a JSON file. The export **includes your API keys** — keep it private.
+- The page never receives saved keys: a saved key shows as "Saved" and is replaced only when you type a new one.
+- Environment variables (listed in the [settings reference](#settings-reference)) pre-seed the initial values; whatever you save in Settings wins.
+- The server binds to loopback by default because the Settings endpoints can read and write API keys. Use `--host 0.0.0.0` only on a network you trust.
+
+---
+
+## Architecture overview
+
+### The big picture
+
+```
+┌─ BROWSER  (your page) ───────────────────────────────────────────────────────────┐
+│ UI            VoiceAssistant · SettingsPanel · AIAssistantButton                 │
+│                      │  useVoiceAssistant (config, backends, Settings)           │
+│ Pipeline      TZVoiceChat:   mic → VAD → STT → processInput() → TTS → speaker    │
+│                                                                                  │
+│ Runs locally  Whisper (Web Worker) · Kokoro (WebGPU) · SmolLM2 · Web Speech API  │
+└──────────────────────────────────────────────────────────────────────────────────┘
+        │ same-origin HTTP:  /api/*   and   /vendor/*
+┌─ YOUR SERVER  (tz-voice-chat/server, Express) ───────────────────────────────────┐
+│ GET /config   PUT /settings    settings.json: API keys live HERE, not in the page│
+│ POST /chat  /stt  /tts         adapters: one request shape in, provider's out    │
+│ GET /models/*  Hugging Face    GET /vendor/*  ONNX · VAD · transformers runtime  │
+└──────────────────────────────────────────────────────────────────────────────────┘
+        │ server-to-server — the keys are attached here
+┌─ PROVIDERS ──────────────────────────────────────────────────────────────────────┐
+│ Chat    OpenAI · Anthropic · OpenRouter · Hugging Face · Ollama/LM Studio/vLLM   │
+│ STT     OpenAI · ElevenLabs          TTS   OpenAI · ElevenLabs · Kokoro (server) │
+│ Models  huggingface.co  (reached only through /models/*)                         │
+└──────────────────────────────────────────────────────────────────────────────────┘
+```
+
+Everything in the top box runs in the page. Anything that needs a secret, a vendor API, or a large file goes through the server in the middle.
+
+### Why a server is required
+
+The browser can do speech recognition, speech synthesis and even a small LLM by itself. A server is needed for everything else — and it is intentionally thin:
+
+```
+ WITHOUT a server                                   WITH tz-voice-chat/server
+ ────────────────                                   ─────────────────────────
+ Browser ──(API key inside your JS)──▶ OpenAI       Browser ──▶ /api/chat ──(key stays here)──▶ OpenAI
+    ✗ anyone can read the key in DevTools                ✓ the key never reaches the page
+    ✗ many providers block or discourage direct          ✓ same origin: no CORS problems
+      browser calls (CORS, keys in client code)          ✓ one stream format for every provider
+    ✗ every provider streams in a different format       ✓ settings survive reloads and restarts
+```
+
+| Reason | What the server does |
+|---|---|
+| **Secrets** | API keys (OpenAI, Anthropic, ElevenLabs, OpenRouter, Hugging Face) are stored in `settings.json` on the server. `GET /settings` never returns them — only whether each one is set. |
+| **CORS and browser limits** | Calls to provider APIs are made server-to-server, so they work regardless of what the vendor allows from a web page. This is also how a local model (Ollama, LM Studio) on the server's network becomes reachable. |
+| **One streaming format** | Anthropic streams differently from OpenAI. The server converts every chat provider to the same OpenAI-style event stream, so the client has a single parser. |
+| **Model files** | `GET /models/*` proxies Hugging Face downloads through your origin (cacheable, mirrorable, works behind a firewall). The browser never talks to huggingface.co directly. |
+| **Runtime assets** | ONNX Runtime WASM files, the VAD model and the transformers/Kokoro bundles are loaded **by URL** at runtime, and must be same-origin. `createVendorRouter()` serves them straight from `node_modules` at `/vendor/*`. |
+| **Server-side speech** | `server-kokoro` runs Kokoro in Node, so browsers without WebGPU still get good TTS. OpenAI/ElevenLabs STT and TTS are proxied here too. |
+| **Persistent settings** | The Settings page saves to a file; the server applies changes live (and reloads server-side Kokoro when its parameters change). |
+
+**When you don't need it:** if everything runs in the browser (Whisper + Web Speech or Kokoro on WebGPU + a `processInput` that calls your own backend) you only have to serve `/vendor/*` and the model downloads yourself. The moment you use any cloud provider, the server is what keeps the key safe.
+
+### One conversation turn
+
+```
+ you speak
+   │   VAD (voice-activity detection) finds the end of the utterance → 16 kHz audio
+   ▼
+ SPEECH-TO-TEXT ── Whisper in a Web Worker ───────────────── or ── POST /api/stt ──▶ OpenAI / ElevenLabs
+   │   text                                                        (audio sent as a WAV file)
+   │   → timing "transcribe"
+   ▼
+ processInput(text, history, signal)  ◀── YOUR CODE, or POST /api/chat ──▶ the configured provider
+   │   an async generator: yields text chunks as they are produced
+   │   → timing "think" = time to the first chunk
+   ▼
+ SENTENCE CHUNKER  small first chunk (fast first audio), then whole sentences (natural prosody)
+   ▼
+ TEXT-TO-SPEECH queue ── Kokoro (browser) ─ Web Speech ─ or ── POST /api/tts ──▶ server Kokoro / OpenAI / ElevenLabs
+   │   audio clips are trimmed of silence and played back to back
+   │   → timing "tts" = first sentence queued → audio starts
+   ▼
+ speaker
+
+ BARGE-IN: if you start talking while it is speaking, playback stops and `signal` aborts the
+ in-flight request, so your processInput can cancel its LLM call.
+```
+
+### Status state machine
+
+`status` (from `TZVoiceChat`) tells your UI what to show:
+
+```
+ idle ──startListening()──▶ listening ──speech ends──▶ transcribing ──text──▶ thinking ──first chunk──▶ speaking
+   ▲                           ▲                                                                          │
+   └────stopListening()────────┴───── playback finished (back to listening while the mic is on) ◀────────┘
+```
+
+Typed messages (`submitText`) skip the first two steps and enter at `thinking`.
+
+### Where settings come from
+
+```
+   built-in defaults  <  environment variables  <  router `defaults` option  <  saved settings file
+   (shared/settingsSchema.js)                                                  (~/.tz-voice-chat/settings.json,
+                                                                                 written by the Settings page)
+```
+
+One schema file, `shared/settingsSchema.js`, defines every setting (key, label, env variable, default, whether it is secret, when it is shown) and the "what is still missing" rules. The server validates with it and the Settings form is generated from it — so adding a setting means adding one entry.
+
+---
+
+## Components
+
+```
+tz-voice-chat
+├── Client (import from 'tz-voice-chat')
+│   ├── VoiceAssistant        full UI: status, setup notice, info card, mic button, input, transcript, Settings
+│   │   ├── SettingsPanel         Settings page (form from the schema, save, import / export)
+│   │   └── AIAssistantButton     animated mic button with waveform and microphone picker
+│   ├── useVoiceAssistant     "batteries included" hook: loads /config, picks the chat backend, tracks what's missing
+│   │   └── TZVoiceChat           the pipeline hook:  VAD → STT → processInput → TTS  (+ transcript, status, timings)
+│   │        └── modules/         vad · whisperWorker · chunker · ttsQueue · serverTtsQueue · webSpeechTts · wav
+│   └── sendChatRequest / createLocalChatStream   the two ready-made `processInput` backends
+│
+├── Server (import from 'tz-voice-chat/server')
+│   ├── createVoiceAssistantRouter()   Express router: /config /settings /stats /chat /stt /tts /models/*
+│   │   ├── settings store      defaults < env < options < saved file; secrets stay server-side
+│   │   └── adapters            chat (OpenAI-compatible · Anthropic) · stt (OpenAI · ElevenLabs) · tts (Kokoro · OpenAI · ElevenLabs)
+│   └── createVendorRouter()           /vendor/* — ONNX runtime, VAD, transformers, Kokoro (from node_modules)
+│
+└── CLI  `tz-voice-chat`   server + vendor assets + prebuilt web page, in one command
+```
+
+| Component | You'd use it to… |
+|---|---|
+| `VoiceAssistant` | drop in a finished UI (one line) |
+| `useVoiceAssistant` | build your own UI but keep config, backends and Settings handled for you |
+| `TZVoiceChat` | build your own UI **and** your own chat logic, with full control over every option |
+| `AIAssistantButton` | reuse just the animated mic button |
+| `SettingsPanel` | reuse just the Settings page |
+| `createVoiceAssistantRouter` | get `/stt` `/tts` `/chat` `/models` `/settings` without writing them |
+| `createVendorRouter` | serve the browser runtime assets without copying files |
+
+### Choose your level
+
+```
+ Level 1  CLI                  npx tz-voice-chat                                     no code
+ Level 2  Drop-in UI           <VoiceAssistant /> + router                           ~10 lines
+ Level 3  Your UI              useVoiceAssistant + your JSX (+ SettingsPanel)        your layout, our plumbing
+ Level 4  Your UI + your brain TZVoiceChat({ processInput })  + router for speech     full control   ◀── the tutorial below
 ```
 
 ---
 
-## API
+## Build your own chat
+
+This tutorial builds **Level 4**: your own React UI and your own chat logic (the "brain"), with tz-voice-chat doing the hard parts — microphone, voice detection, speech-to-text, sentence chunking, text-to-speech and interruptions. The brain here is a tiny echo so it runs without keys; in the last step you swap it for a real LLM, RAG, tools — anything that can produce text.
+
+The project in steps 1–6, and the Level 3 shortcut after it, was built and run exactly as written (Node 20, Express 5, Vite). The Ollama snippet in step 7 is illustrative.
+
+### 1. Project setup
+
+```bash
+mkdir my-voice-chat && cd my-voice-chat
+npm init -y && npm pkg set type=module
+npm install tz-voice-chat express react react-dom
+npm install -D vite @vitejs/plugin-react
+mkdir src
+npm pkg set scripts.dev="vite" scripts.build="vite build" scripts.start="node server.js"
+```
+
+### 2. The server — `server.js`
+
+The server does what the browser must not: model downloads, runtime files, keys and cloud calls. You mount the package router, then add **your** endpoint beside it.
+
+```js
+import express from 'express';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createVoiceAssistantRouter, createVendorRouter } from 'tz-voice-chat/server';
+
+const app = express();
+
+// Everything the browser must not do itself: model downloads, API keys, cloud STT/TTS, settings.
+const { router, ready } = createVoiceAssistantRouter();
+app.use('/api', router);                  // /api/config /api/stt /api/tts /api/models/* ...
+app.use('/vendor', createVendorRouter()); // ONNX / VAD / transformers runtime files
+
+// YOUR chat logic. Swap this echo for an LLM call, RAG, tool use, a database lookup...
+app.post('/api/ask', express.json(), async (req, res) => {
+  const { messages } = req.body;
+  const last = messages.at(-1)?.content ?? '';
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+  for (const word of `You said: ${last}`.split(' ')) {
+    res.write(word + ' ');                       // stream as you generate
+    await new Promise((r) => setTimeout(r, 60));
+  }
+  res.end();
+});
+
+const dist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'dist');
+app.use(express.static(dist));
+app.use((req, res) => res.sendFile(path.join(dist, 'index.html'))); // SPA fallback (works in Express 4 and 5)
+
+const port = process.env.PORT || 3000;
+ready().then(() => app.listen(port, () => console.log(`http://localhost:${port}`)));
+```
+
+- `createVoiceAssistantRouter()` gives you `/api/config`, `/api/stt`, `/api/tts`, `/api/models/*`, `/api/chat`, `/api/settings` …
+- `createVendorRouter()` serves the browser runtime files at `/vendor/*`.
+- `/api/ask` is your brain. It receives the whole conversation and streams plain text back. (Express 4 or 5 both work.)
+
+### 3. The page — `index.html`
+
+Two things must exist before your app starts: an import map (Kokoro imports `@huggingface/transformers` by bare name) and the VAD scripts (a classic bundle that defines `window.vad`).
+
+```html
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>My voice chat</title>
+    <style>body { margin: 0; background: #0f172a; }</style>
+    <!-- kokoro-js imports @huggingface/transformers as a bare specifier at runtime. -->
+    <script type="importmap">
+      { "imports": { "@huggingface/transformers": "/vendor/transformers/transformers.min.js" } }
+    </script>
+    <!-- The VAD bundle is a classic script that defines window.vad (and needs onnxruntime-web first). -->
+    <script src="/vendor/ort/ort.wasm.min.js"></script>
+    <script src="/vendor/vad/bundle.min.js"></script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>
+```
+
+### 4. Vite — `vite.config.js`
+
+```js
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+
+// /vendor/* files are served by the Express server at runtime, never bundled.
+const isVendor = (id) => id.startsWith('/vendor/');
+
+export default defineConfig({
+  plugins: [
+    react(),
+    { name: 'vendor-external', enforce: 'pre', resolveId: (id) => (isVendor(id) ? { id, external: true } : null) },
+  ],
+  // Serve the package as-is in dev: pre-bundling would break its relative Web Worker URLs.
+  optimizeDeps: { exclude: ['tz-voice-chat'] },
+  server: { proxy: { '/api': 'http://localhost:3000', '/vendor': 'http://localhost:3000' } },
+  build: { rollupOptions: { external: isVendor } },
+  worker: { rollupOptions: { external: isVendor } },
+});
+```
+
+- `/vendor/*` is never bundled — Express serves it at runtime.
+- `optimizeDeps.exclude` is needed in dev because Vite's dependency pre-bundling breaks the package's Web Worker URLs.
+- In dev the proxy sends `/api` and `/vendor` to Express, so run `npm start` (after one `npm run build`) in one terminal and `npm run dev` in another. Vite prints a harmless warning that the classic `<script>` tags "can't be bundled without type=module" — they are meant to stay as they are.
+
+### 5. The app — `src/main.jsx` and `src/App.jsx`
+
+```jsx
+import { createRoot } from 'react-dom/client';
+import App from './App.jsx';
+
+createRoot(document.getElementById('root')).render(<App />);
+```
+
+This is the heart of it:
+
+```jsx
+import { useState } from 'react';
+import { TZVoiceChat, AIAssistantButton } from 'tz-voice-chat';
+import 'tz-voice-chat/style.css';
+
+// Your "brain": an async generator. It receives what the user said, the whole conversation
+// and an AbortSignal (fired when the user interrupts), and yields text as it is produced.
+async function* ask(text, history, signal) {
+  const res = await fetch('/api/ask', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ messages: history }),
+    signal,
+  });
+  if (!res.ok) throw new Error(await res.text());
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) return;
+    yield decoder.decode(value, { stream: true });
+  }
+}
+
+export default function App() {
+  const chat = TZVoiceChat({
+    processInput: ask,
+    systemPrompt: 'You are a concise voice assistant.',
+    // STT: Whisper runs in a Web Worker in the browser (downloaded once, ~40 MB for tiny).
+    whisperModel: 'onnx-community/whisper-tiny.en', whisperDtype: 'q8', whisperDevice: 'wasm',
+    // TTS: start with the browser's built-in voices — no download, works everywhere.
+    // Upgrade later: 'kokoro' (needs WebGPU), 'server-kokoro', 'openai' or 'elevenlabs'.
+    ttsProvider: 'webspeech',
+    modelProxyUrl: '/api/models/',
+  });
+  const [draft, setDraft] = useState('');
+
+  return (
+    <main style={{ maxWidth: 640, margin: '2rem auto', fontFamily: 'system-ui', color: '#e2e8f0' }}>
+      <h1>My voice chat <small>({chat.status})</small></h1>
+
+      <AIAssistantButton
+        status={chat.status}
+        active={chat.micEnabled}
+        loading={chat.loading}
+        analyser={chat.liveAnalyser}
+        onToggle={chat.micEnabled ? chat.stopListening : chat.startListening}
+        devices={chat.devices}
+        selectedMicId={chat.selectedMicId}
+        onDeviceChange={chat.setSelectedMicId}
+      />
+      {chat.loading && <p>Loading models… whisper {Math.round(chat.progress.whisper * 100)}%, tts {Math.round(chat.progress.kokoro * 100)}%</p>}
+
+      <form onSubmit={(e) => { e.preventDefault(); if (draft.trim()) { chat.submitText(draft); setDraft(''); } }}>
+        <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="…or type a message" disabled={chat.loading} />
+      </form>
+
+      {chat.transcript.map((m) => (
+        <p key={m.id}>
+          <b>{m.role}:</b> {m.content}{' '}
+          {m.timings && <small>{Object.entries(m.timings).map(([k, v]) => `${k.replace('Ms', '')} ${v} ms`).join(' · ')}</small>}
+        </p>
+      ))}
+      {chat.streamingMessage !== null && <p><b>assistant:</b> {chat.streamingMessage}…</p>}
+      {chat.error && <p style={{ color: '#fca5a5' }}>Error: {chat.error}</p>}
+    </main>
+  );
+}
+```
+
+What to notice:
+
+- **`processInput` is the only thing you must supply.** It is an async generator `(text, history, signal)`. `history` is the full `[{ role, content }]` array (system prompt first). Yield text as you get it — the pipeline speaks sentence by sentence while you are still generating. Throw an error and it appears in `chat.error`.
+- **`signal`** aborts when the user interrupts (barge-in) or stops listening. Pass it to `fetch` (or your LLM SDK) so the request is cancelled.
+- **`chat.status`** drives your UI (`idle` → `listening` → `transcribing` → `thinking` → `speaking`).
+- **`chat.transcript`** entries have `id`, `role`, `content` and `timings` (`transcribeMs` on your messages; `thinkMs` and `ttsMs` on the assistant's).
+- **`submitText(text)`** feeds typed text through the same pipeline as speech.
+- **Speech options:** this example uses Whisper (in a Web Worker, downloaded once) and the browser's built-in voices, so it needs no big download. The comment shows the upgrade path; the table in [TZVoiceChat options](#tzvoicechatoptions) lists everything.
+
+### 6. Run it
+
+```bash
+npm run build
+npm start                 # http://localhost:3000   (PORT=3001 npm start to change the port)
+```
+
+Open the page, wait for the models to load, then type a message or click the mic and talk. You should see your words, the streamed reply, and per-message timings. Click the mic button again to stop.
+
+### 7. Swap in a real brain
+
+Only `/api/ask` changes. Keep the same contract — receive `messages`, stream text back — and the browser code stays as is. For example, with any OpenAI-compatible server (Ollama shown):
+
+```js
+app.post('/api/ask', express.json(), async (req, res) => {
+  const upstream = await fetch('http://localhost:11434/v1/chat/completions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: 'llama3.2', messages: req.body.messages, stream: true }),
+  });
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+  const decoder = new TextDecoder();
+  let buffer = '';
+  for await (const chunk of upstream.body) {
+    buffer += decoder.decode(chunk, { stream: true });
+    const lines = buffer.split('\n');
+    buffer = lines.pop();
+    for (const line of lines) {
+      if (!line.startsWith('data:') || line.includes('[DONE]')) continue;
+      const token = JSON.parse(line.slice(5)).choices?.[0]?.delta?.content;
+      if (token) res.write(token);
+    }
+  }
+  res.end();
+});
+```
+
+This is the place for retrieval over your documents, tool calls, a database lookup, or business rules — `history` has everything the user said so far. Or skip writing a brain at all and let the package do it:
+
+### Shortcut: keep our chat backends, build only the UI (Level 3)
+
+If you don't need custom logic, `useVoiceAssistant` loads the settings from the server, wires STT/TTS/chat accordingly, tracks what is missing, and handles `Esc`. You write only the layout:
+
+```jsx
+import { useState } from 'react';
+import { useVoiceAssistant, AIAssistantButton, SettingsPanel } from 'tz-voice-chat';
+import 'tz-voice-chat/style.css';
+
+export default function App() {
+  // Reads /api/config, wires STT/TTS from the saved settings, picks the chat backend
+  // (server proxy or in-browser model), exposes what is still missing, and handles Esc.
+  const { chat, info, loading, missing, reload } = useVoiceAssistant();
+  const [showSettings, setShowSettings] = useState(false);
+
+  if (showSettings) {
+    return (
+      <div className="tz-va"> {/* the package's style scope */}
+        <SettingsPanel onSaved={reload} onClose={() => setShowSettings(false)} />
+      </div>
+    );
+  }
+
+  return (
+    <main style={{ maxWidth: 640, margin: '2rem auto', fontFamily: 'system-ui', color: '#e2e8f0' }}>
+      <h1>
+        My assistant <small>({chat.status})</small>{' '}
+        <button onClick={() => setShowSettings(true)}>Settings</button>
+      </h1>
+
+      {missing.length > 0 && <p style={{ color: '#fde68a' }}>Setup incomplete: {missing.map((m) => m.message).join(' ')}</p>}
+      {info && <p><small>Chat: {info.chatReady ? `${info.chatProvider} · ${info.chatModel}` : 'not configured'}</small></p>}
+
+      <AIAssistantButton
+        status={chat.status}
+        active={chat.micEnabled}
+        loading={loading}
+        analyser={chat.liveAnalyser}
+        onToggle={chat.micEnabled ? chat.stopListening : chat.startListening}
+        devices={chat.devices}
+        selectedMicId={chat.selectedMicId}
+        onDeviceChange={chat.setSelectedMicId}
+      />
+
+      {chat.transcript.map((m) => <p key={m.id}><b>{m.role}:</b> {m.content}</p>)}
+      {chat.streamingMessage !== null && <p><b>assistant:</b> {chat.streamingMessage}…</p>}
+      {chat.error && <p style={{ color: '#fca5a5' }}>Error: {chat.error}</p>}
+    </main>
+  );
+}
+```
+
+With this, the chat model (OpenAI, Claude, Ollama, in-browser…) and the speech providers are whatever the user picks on the Settings page. Wrapping `SettingsPanel` in `<div className="tz-va">` gives it the package's styles.
+
+### Upgrading speech quality
+
+Change only the speech options in `TZVoiceChat({...})` (or pick them in Settings when using `useVoiceAssistant`):
+
+| Want | Use | Needs |
+|---|---|---|
+| Natural local voice | `ttsProvider: 'kokoro'`, `kokoroBrowserDevice: 'webgpu'`, `kokoroDtype: 'fp32'` | WebGPU browser; first load downloads 80–330 MB |
+| Local voice, any browser | `ttsProvider: 'server-kokoro'` | runs in Node on your server (CPU) |
+| Cloud voices | `ttsProvider: 'openai'` or `'elevenlabs'` | the key saved in Settings; `ttsServerUrl: '/api/tts'` |
+| Cloud transcription | `sttProvider: 'server'` | `/api/stt` with OpenAI or ElevenLabs configured in Settings |
+| More accurate local STT | `whisperModel: 'onnx-community/whisper-base.en'` or `small.en` | larger one-time download |
+
+---
+
+## Reference
 
 ### `TZVoiceChat(options)`
 
-#### Required option
+The pipeline hook. Returns the state and controls below. Option changes re-initialise the speech models.
 
-| Option | Type | Description |
-|---|---|---|
-| `processInput` | `async function*(text, history, signal)` | Your AI processor. Called after each user utterance. `history` is the full `[{role,content}]` array. Yield response tokens. |
-
-#### Optional options
+#### TZVoiceChat options
 
 | Option | Default | Description |
 |---|---|---|
-| `systemPrompt` | friendly voice assistant prompt | System message prepended to all conversations |
-| `ttsProvider` | `'server-kokoro'` | `'server-kokoro'` \| `'kokoro'` \| `'openai'` \| `'webspeech'` |
-| `ttsVoice` | `'af_bella'` | Voice name for Kokoro / OpenAI TTS |
-| `ttsServerUrl` | `'/api/tts'` | POST endpoint for server-side TTS (receives `{text, voice}`, returns audio) |
-| `ttsSpeechRate` | `1` | WebSpeech rate |
-| `ttsSpeechPitch` | `1` | WebSpeech pitch |
-| `whisperModel` | `'onnx-community/whisper-tiny.en'` | HuggingFace model ID |
-| `whisperDtype` | `'q8'` | `'q4'` \| `'q8'` \| `'fp32'` |
-| `whisperDevice` | `'cpu'` | `'cpu'` \| `'webgpu'` |
-| `kokoroDtype` | `'q8'` | Browser Kokoro dtype (when `ttsProvider: 'kokoro'`) |
-| `kokoroBrowserDevice` | `'wasm'` | `'wasm'` \| `'webgpu'` |
-| `modelProxyUrl` | `'/api/models/'` | Base URL for model downloads (proxies HuggingFace) |
+| `processInput` | — (**required**) | `async function*(text, history, signal)` yielding text chunks |
+| `systemPrompt` | short spoken-style prompt | First message of every conversation |
+| `sttProvider` | `'whisper'` | `'whisper'` (in the browser) or `'server'` (POST a WAV to `sttServerUrl`, expects `{ text }`) |
+| `sttServerUrl` | `'/api/stt'` | Endpoint for `sttProvider: 'server'` |
+| `whisperModel` | `'onnx-community/whisper-tiny.en'` | Hugging Face model id |
+| `whisperDtype` | `'q8'` | `'q4'` · `'q8'` · `'fp16'` · `'fp32'` (q4/q8 are promoted to fp32 on WebGPU) |
+| `whisperDevice` | `'wasm'` | `'wasm'` (CPU) or `'webgpu'` (`'cpu'` is accepted as an alias for `'wasm'`) |
+| `ttsProvider` | `'server-kokoro'` | `'kokoro'` (browser) · `'server-kokoro'` · `'openai'` · `'elevenlabs'` · `'webspeech'`; every value except `kokoro` and `webspeech` posts to `ttsServerUrl` |
+| `ttsVoice` | `'af_bella'` | Voice name / id for the provider |
+| `ttsSpeed` | `1` | Kokoro speech-rate multiplier |
+| `ttsServerUrl` | `'/api/tts'` | POST `{ text, voice }` → audio |
+| `ttsSpeechRate` / `ttsSpeechPitch` | `1` / `1` | Web Speech |
+| `kokoroDtype` | `'q8'` | Browser Kokoro precision |
+| `kokoroBrowserDevice` | `'wasm'` | `'wasm'` or `'webgpu'` (see [Troubleshooting](#troubleshooting)) |
+| `modelProxyUrl` | `'/api/models/'` | Base URL for model downloads |
 
 #### Return value
 
 | Field | Type | Description |
 |---|---|---|
-| `status` | `string` | `'idle'` \| `'listening'` \| `'transcribing'` \| `'thinking'` \| `'speaking'` |
-| `loading` | `boolean` | `true` while Whisper + TTS are loading |
-| `progress` | `{whisper:number, kokoro:number}` | Per-model load progress (0–1) |
-| `error` | `string\|null` | Last error message |
-| `transcript` | `{role,content,time}[]` | Completed conversation turns |
-| `streamingMessage` | `string\|null` | Partial assistant response being streamed |
-| `micEnabled` | `boolean` | Whether microphone is open |
-| `startListening()` | `() => Promise<void>` | Open microphone and start pipeline |
-| `stopListening()` | `() => void` | Close microphone and cancel in-progress pipeline |
-| `speak(text)` | `(text:string) => void` | Synthesise and play text immediately |
-| `liveAnalyser` | `AnalyserNode\|null` | Real-time frequency data for waveform UI |
-| `devices` | `MediaDeviceInfo[]` | Available audio input devices |
-| `selectedMicId` | `string` | Selected device ID (`''` = system default) |
-| `setSelectedMicId` | `(id:string) => void` | Select an audio input device |
+| `status` | `string` | `idle` · `listening` · `transcribing` · `thinking` · `speaking` |
+| `loading` | `boolean` | Speech models still loading |
+| `progress` | `{ whisper, kokoro }` | Load progress, 0–1 |
+| `error` | `string \| null` | Last error (cleared by `startListening`) |
+| `transcript` | `Array<{ id, role, content, time, timings? }>` | Completed turns. `timings`: `transcribeMs` (user), `thinkMs` and `ttsMs` (assistant) |
+| `streamingMessage` | `string \| null` | The assistant reply while it streams |
+| `micEnabled` | `boolean` | Microphone open |
+| `startListening()` / `stopListening()` | `() => Promise \| void` | Open / close the mic and pipeline |
+| `submitText(text)` | `(string) => void` | Send typed text through the pipeline |
+| `speak(text)` | `(string) => void` | Speak text directly |
+| `liveAnalyser` | `AnalyserNode \| null` | For waveform displays |
+| `devices` · `selectedMicId` · `setSelectedMicId` | | Microphone list and selection |
+
+### `useVoiceAssistant({ apiBase = '/api', systemPrompt })`
+
+Returns `{ chat, info, config, memory, llmProgress, note, loading, missing, reload }`: `chat` is the full `TZVoiceChat` result; `info` the server's `/config`; `missing` the list of unmet required settings (`{ key, message, scope }`); `reload()` re-reads the config after settings change; `memory` is `{ browser, server }` bytes. It also stops listening on `Esc`.
+
+### `<VoiceAssistant />`
+
+Props: `apiBase` (`'/api'`), `title`, `showInfo` (`true`), `systemPrompt`, `className`.
+
+### `<AIAssistantButton />`
+
+Props: `status`, `active`, `loading`, `analyser`, `onToggle`, `devices`, `selectedMicId`, `onDeviceChange`, `inputData` / `sendData` (a send state for typed text), and theming: `accentColor`, `uiColor`, `size`, `barHue`, `barHueRange`, `barSat`, `barLit`, `barLitRange`.
+
+### `<SettingsPanel apiBase onSaved onClose />`
+
+The Settings page. `onSaved` receives the saved result (call `reload()` there); `onClose` shows a "Back" button.
+
+### Server exports (`tz-voice-chat/server`)
+
+| Export | Description |
+|---|---|
+| `createVoiceAssistantRouter({ settingsFile?, defaults? })` | Returns `{ router, ready, settings }`. `defaults` are initial setting values (the saved file still wins). `await ready()` pre-loads server Kokoro if selected. |
+| `createVendorRouter()` | Express router for `/vendor/*` runtime assets |
+| `loadKokoro()` / `generateWav(text, voice, speed)` | Server-side Kokoro |
+
+#### HTTP endpoints (relative to where you mount the router)
+
+| Endpoint | Description |
+|---|---|
+| `GET /config` | Public configuration for the client, plus `missing`, `chatReady` |
+| `GET /settings` | Editable values; secrets are **never** returned — only `secretsSet` |
+| `PUT /settings` | Save a partial update (or `{ settings: {...} }` from an export). Unknown or invalid keys are reported in `ignored`. `null` clears a saved value. |
+| `GET /settings/export` | Every setting **including secrets**, as a download |
+| `POST /chat` | Body `{ messages }` → OpenAI-style SSE stream for any configured chat provider |
+| `POST /stt` | Body: a WAV file → `{ text }` (OpenAI or ElevenLabs) |
+| `POST /tts` | Body `{ text, voice? }` → audio (Kokoro WAV, or MP3 from OpenAI/ElevenLabs) |
+| `GET /models/*` | Hugging Face model-file proxy |
+| `GET /stats` | Server memory (`rss`, `heapUsed`) |
+
+Also: `OPENAI_BASE_URL`, `ANTHROPIC_BASE_URL`, `ELEVENLABS_BASE_URL` override the vendor endpoints (proxies, gateways, test doubles).
+
+### Settings reference
+
+Every setting can be set as an environment variable (initial value) or on the Settings page (saved to the settings file). Secrets are never sent to the browser.
+
+**Chat model**
+
+| Setting | Env variable | Default | Notes |
+|---|---|---|---|
+| `chatProvider` | `OPENAI_PROVIDER` | `local` | `(none)`, `local`, `openai-compatible`, `openrouter`, `openai`, `anthropic`, `huggingface` |
+| `openrouterApiKey` | `OPENROUTER_API_KEY` | — | Secret. Get one at https://openrouter.ai/keys |
+| `openrouterModel` | `OPENROUTER_MODEL` | `gpt-4o-mini` | e.g. openai/gpt-4o-mini, or a ":free" model |
+| `openaiApiKey` | `OPENAI_API_KEY` | — | Secret. Used for OpenAI chat, transcription and/or TTS. Get one at https://platform.openai.com/api-keys |
+| `openaiChatModel` | `OPENAI_CHAT_MODEL` | `gpt-4o-mini` |  |
+| `anthropicApiKey` | `ANTHROPIC_API_KEY` | — | Secret. Get one at https://console.anthropic.com/settings/keys |
+| `anthropicModel` | `ANTHROPIC_MODEL` | `claude-haiku-5-5` | Haiku is the fastest — best for voice |
+| `huggingfaceApiKey` | `HUGGINGFACE_API_KEY` | — | Secret. A token with read scope |
+| `compatBaseUrl` | `OPENAI_COMPAT_BASE_URL` | `http://localhost:11434/v1` | Must serve /chat/completions. Ollama :11434, LM Studio :1234, vLLM :8000. From inside Docker use host.docker.internal instead of localhost. |
+| `compatModel` | `OPENAI_COMPAT_MODEL` | — | Exactly as the server names it, e.g. llama3.2 or qwen2.5:7b-instruct |
+| `compatApiKey` | `OPENAI_COMPAT_API_KEY` | — | Secret. Leave empty if the server needs no key (most local servers). |
+| `systemPrompt` | — | — | Leave blank for the built-in short, spoken-style prompt. |
+
+**Speech-to-text**
+
+| Setting | Env variable | Default | Notes |
+|---|---|---|---|
+| `sttProvider` | `STT_PROVIDER` | `whisper` | `whisper`, `openai`, `elevenlabs` |
+| `openaiSttModel` | `OPENAI_STT_MODEL` | `whisper-1` | Uses the OpenAI API key below |
+| `openaiSttLanguage` | `OPENAI_STT_LANGUAGE` | — | ISO-639-1 code such as en; blank = detect automatically |
+| `elevenlabsApiKey` | `ELEVENLABS_API_KEY` | — | Secret. Used for ElevenLabs speech-to-text and/or text-to-speech. Get one at https://elevenlabs.io/app/settings/api-keys |
+| `elevenlabsSttModel` | `ELEVENLABS_STT_MODEL` | `scribe_v2` |  |
+| `elevenlabsLanguage` | `ELEVENLABS_STT_LANGUAGE` | — | ISO code such as en or de; blank = detect automatically |
+| `whisperModel` | `WHISPER_MODEL` | `onnx-community/whisper-small.en` | `onnx-community/whisper-tiny.en`, `onnx-community/whisper-base.en`, `onnx-community/whisper-small.en` |
+| `whisperDtype` | `WHISPER_DTYPE` | `fp32` | `q8`, `q4`, `fp16`, `fp32` |
+| `whisperDevice` | `WHISPER_DEVICE` | `webgpu` | `wasm`, `webgpu` |
+
+**Text-to-speech**
+
+| Setting | Env variable | Default | Notes |
+|---|---|---|---|
+| `ttsProvider` | `TTS_PROVIDER` | `kokoro` | `kokoro`, `server-kokoro`, `webspeech`, `openai`, `elevenlabs` |
+| `kokoroVoice` | `KOKORO_VOICE` | `af_bella` | e.g. af_bella, af_sarah, am_adam |
+| `kokoroSpeed` | `KOKORO_SPEED` | `1` | 1 = normal; 1.1–1.2 often sounds more natural |
+| `kokoroDtype` | `KOKORO_DTYPE` | `fp32` | `q8`, `q4`, `q4f16`, `fp16`, `fp32`. q4/q8 are promoted to fp32 on WebGPU |
+| `kokoroBrowserDevice` | `KOKORO_BROWSER_DEVICE` | `webgpu` | `wasm`, `webgpu` |
+| `kokoroDevice` | `KOKORO_DEVICE` | `cpu` | `cpu` |
+| `openaiTtsModel` | `OPENAI_TTS_MODEL` | `tts-1` |  |
+| `openaiTtsVoice` | `OPENAI_TTS_VOICE` | `alloy` |  |
+| `elevenlabsVoiceId` | `ELEVENLABS_VOICE_ID` | `21m00Tcm4TlvDq8ikWAM` | Default is the premade "Rachel" voice. Copy another voice's ID from your ElevenLabs voice library. |
+| `elevenlabsTtsModel` | `ELEVENLABS_TTS_MODEL` | `eleven_flash_v2_5` | Flash is the lowest latency — best for voice chat |
+| `webSpeechVoice` | `WEBSPEECH_VOICE` | — | Exact voice name; blank = browser default |
+| `webSpeechRate` | `WEBSPEECH_RATE` | `1` | 0.1 – 10 |
+| `webSpeechPitch` | `WEBSPEECH_PITCH` | `1` | 0 – 2 |
 
 ---
 
-## Server requirements
+## Troubleshooting
 
-For `ttsProvider: 'server-kokoro'` or `'openai'`:
+| Symptom | Cause and fix |
+|---|---|
+| **Microphone never starts**, `window.vad` is undefined | Your page is missing the `ort` / VAD `<script>` tags or the import map ([step 3](#3-the-page--indexhtml)). Microphone access also needs `https://` or `localhost`. |
+| **`Unsupported device: "cpu"`** | The browser build accepts only `wasm` or `webgpu`. Use `whisperDevice: 'wasm'` (`'cpu'` is auto-mapped by this package). |
+| **Kokoro never finishes loading / is very slow** | The model is 80–330 MB depending on precision, and it downloads through your server — a slow link means a long first load. Browser Kokoro on `wasm` runs on the main thread and can be very slow; prefer `webgpu`, `server-kokoro`, or the Web Speech API. |
+| **Chat says "not configured"** | Open Settings and pick a provider. If the provider needs a key, the notice names it. |
+| **OpenAI-compatible server unreachable** | The *tz-voice-chat server* makes the request, so the URL must be reachable from there. Inside Docker, use `host.docker.internal` instead of `localhost`. |
+| **`app.get('*')` throws in your own server** | You are on Express 5, which dropped bare `*` routes. Use a final `app.use(...)` fallback as in [step 2](#2-the-server--serverjs). The package's own router works with either version. |
+| **Vite dev: "Model load failed"** | Add `optimizeDeps: { exclude: ['tz-voice-chat'] }` ([step 4](#4-vite--viteconfigjs)). In dev, a package linked with a symlink from outside the project root is also blocked by Vite — install a real copy (`npm pack` + install the tarball) to test. |
+| **`npm install` fails in `onnxruntime-node` on Linux** | Its install script tries to fetch CUDA binaries. If you hit this, install with `ONNXRUNTIME_NODE_INSTALL_CUDA=skip npm install`, or `--ignore-scripts` if you don't need server-side Kokoro. |
+| **Settings file is lost in Docker** | It lives in the container's home directory. Mount a volume at `~/.tz-voice-chat`, or pass `settingsFile`. |
+| **Port already in use** | `--port` (CLI) or `PORT` (your server). |
 
-- `POST /api/tts` — accepts `{ text: string, voice?: string }`, returns audio (`audio/wav` or `audio/mpeg`)
+## Security notes
 
-For model downloads (Whisper STT, browser Kokoro TTS):
+- Keep the server on loopback (the CLI default) or behind your own authentication: `/settings` can read and replace API keys, `/chat` spends your provider credits, and the OpenAI-compatible provider makes requests to a URL set in Settings.
+- The settings file is written with owner-only permissions (`0600`).
+- Exported settings contain secrets. Treat them like a password file.
 
-- `GET /api/models/*` — proxies HuggingFace Hub downloads (or set `modelProxyUrl` to a direct URL)
+## License
 
-The included example app ([`src/App.jsx`](../../src/App.jsx)) demonstrates a complete Express server setup for all of the above.
-
----
-
-## Infrastructure diagram
-
-```
-TZVoiceChat hook
-├── VAD             (@ricky0123/vad-web, IIFE — loaded via <script> in index.html)
-├── Whisper Worker  (Web Worker — @huggingface/transformers, auto-speech-recognition)
-├── TTS Queue       (server-kokoro | kokoro | openai | webspeech)
-└── processInput    ← YOU provide this (async generator)
-
-AIAssistantButton component
-└── 5-state animated button with waveform visualiser and mic selector
-```
-
----
-
-## Full assistant in two files (UI + server)
-
-Besides the `TZVoiceChat` hook, the package ships a ready-made UI and the matching Express backend.
-
-**Client**
-
-```jsx
-import { VoiceAssistant } from 'tz-voice-chat';
-import 'tz-voice-chat/style.css';
-
-export default () => <VoiceAssistant />;   // props: apiBase='/api', title, showInfo, systemPrompt, className
-```
-
-`VoiceAssistant` (built on the `useVoiceAssistant` hook) renders the status header, an info card (STT / TTS / chat model / memory), the mic button, a typed-message box, and a transcript with per-message timings (`transcribe`, `think`, `tts`). Esc stops listening. It uses the server chat proxy when the server has an API key, otherwise an in-browser SmolLM2 model.
-
-**Server** (`express` and, for `TTS_PROVIDER=server-kokoro`, `kokoro-js` are peer dependencies)
-
-```js
-import express from 'express';
-import { createVoiceAssistantRouter } from 'tz-voice-chat/server';
-
-const app = express();
-const { router, ready } = createVoiceAssistantRouter();   // options default to env vars
-app.use('/api', router);                                  // /config /stats /chat /tts /models/*
-ready().then(() => app.listen(3000));
-```
-
-Environment variables: `OPENAI_PROVIDER`, `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, `HUGGINGFACE_API_KEY`, `TTS_PROVIDER`, `KOKORO_VOICE`, `KOKORO_DTYPE`, `KOKORO_DEVICE`, `KOKORO_SPEED`, `KOKORO_BROWSER_DEVICE`, `OPENAI_API_KEY`, `OPENAI_TTS_MODEL`, `OPENAI_TTS_VOICE`, `WHISPER_MODEL`, `WHISPER_DTYPE`, `WHISPER_DEVICE`, `WEBSPEECH_VOICE`, `WEBSPEECH_RATE`, `WEBSPEECH_PITCH`. Any of them can be overridden with the matching camelCase option.
+MIT

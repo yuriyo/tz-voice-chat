@@ -5,6 +5,7 @@ import { createTtsQueue } from './modules/ttsQueue.js';
 import { createServerTtsQueue } from './modules/serverTtsQueue.js';
 import { createWebSpeechTtsQueue } from './modules/webSpeechTts.js';
 import { createMicVAD } from './modules/vad.js';
+import { encodeWav } from './modules/wav.js';
 
 export const STATES = {
   IDLE: 'idle',
@@ -45,9 +46,11 @@ const DEFAULT_SYSTEM_PROMPT =
  * @param {string}  [options.ttsServerUrl]      POST endpoint for server TTS. Default '/api/tts'.
  * @param {number}  [options.ttsSpeechRate]     WebSpeech rate. Default 1.
  * @param {number}  [options.ttsSpeechPitch]    WebSpeech pitch. Default 1.
+ * @param {string}  [options.sttProvider]       'whisper' (in-browser, default) | 'server' (POSTs a WAV to sttServerUrl, which returns { text }).
+ * @param {string}  [options.sttServerUrl]      Endpoint for sttProvider 'server'. Default '/api/stt'.
  * @param {string}  [options.whisperModel]      HuggingFace model id. Default 'onnx-community/whisper-tiny.en'.
  * @param {string}  [options.whisperDtype]      'q4'|'q8'|'fp32'. Default 'q8'.
- * @param {string}  [options.whisperDevice]     'cpu'|'webgpu'. Default 'cpu'.
+ * @param {string}  [options.whisperDevice]     'wasm'|'webgpu'. Default 'wasm'.
  * @param {string}  [options.kokoroDtype]       Browser Kokoro dtype. Default 'q8'.
  * @param {string}  [options.kokoroBrowserDevice] 'wasm'|'webgpu'. Default 'wasm'.
  * @param {string}  [options.modelProxyUrl]     Base URL for model downloads. Default '/api/models/'.
@@ -79,9 +82,11 @@ export function TZVoiceChat({
   ttsServerUrl = '/api/tts',
   ttsSpeechRate = 1,
   ttsSpeechPitch = 1,
+  sttProvider = 'whisper',
+  sttServerUrl = '/api/stt',
   whisperModel = 'onnx-community/whisper-tiny.en',
   whisperDtype = 'q8',
-  whisperDevice = 'cpu',
+  whisperDevice = 'wasm',
   kokoroDtype = 'q8',
   kokoroBrowserDevice = 'wasm',
   modelProxyUrl = '/api/models/',
@@ -113,8 +118,14 @@ export function TZVoiceChat({
   const transcribeStartRef = useRef(0);
   const ttsTimingRef = useRef({ id: null, enqueuedAt: null, ttsMs: null });
   const nextIdRef = useRef(1);
+  const sttRef = useRef({ provider: sttProvider, url: sttServerUrl });
+  sttRef.current = { provider: sttProvider, url: sttServerUrl };
 
   // Keep mutable refs in sync with latest values / callbacks.
+  useEffect(() => {
+    // Apply a changed system prompt to the running conversation.
+    conversationRef.current = [{ role: 'system', content: systemPrompt }, ...conversationRef.current.slice(1)];
+  }, [systemPrompt]);
   useEffect(() => { statusRef.current = status; }, [status]);
   useEffect(() => { micEnabledRef.current = micEnabled; }, [micEnabled]);
   useEffect(() => { processInputRef.current = processInput; }, [processInput]);
@@ -136,6 +147,9 @@ export function TZVoiceChat({
   // ── Model / worker initialisation ────────────────────────────────────────
   useEffect(() => {
     let cancelled = false;
+    // (Re-)initialising after a settings change: show loading state again.
+    setLoading(true);
+    setProgress({ whisper: 0, kokoro: 0 });
 
     async function init() {
       try {
@@ -168,6 +182,14 @@ export function TZVoiceChat({
         }
 
         if (cancelled) return;
+
+        if (sttProvider === 'server') {
+          // Cloud STT: nothing to load here; audio is posted to the server on each utterance.
+          whisperWorkerRef.current = null;
+          setProgress(p => ({ ...p, whisper: 1 }));
+          setLoading(false);
+          return;
+        }
 
         // Whisper STT runs in a Web Worker to keep the UI thread free.
         whisperWorkerRef.current = new Worker(
@@ -212,10 +234,12 @@ export function TZVoiceChat({
     return () => {
       cancelled = true;
       whisperWorkerRef.current?.terminate();
+      ttsQueueRef.current?.cancel();
     };
-    // Config options are treated as mount-time values; changing them re-mounts.
+    // Changing any speech option re-initialises the models/TTS queue.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ttsProvider, whisperModel, whisperDtype, whisperDevice, kokoroDtype, kokoroBrowserDevice]);
+  }, [ttsProvider, ttsVoice, ttsSpeed, ttsSpeechRate, ttsSpeechPitch, ttsServerUrl, sttProvider, sttServerUrl,
+      whisperModel, whisperDtype, whisperDevice, kokoroDtype, kokoroBrowserDevice]);
 
   // ── Internal helpers ─────────────────────────────────────────────────────
   function appendTranscript(role, content, timings) {
@@ -227,6 +251,24 @@ export function TZVoiceChat({
   // Merge timings into an existing transcript entry (used for TTS latency, known after the message is added).
   function updateTranscript(id, { timings }) {
     setTranscript(prev => prev.map(m => (m.id === id ? { ...m, timings: { ...m.timings, ...timings } } : m)));
+  }
+
+  // Server-side STT (e.g. ElevenLabs): POST the utterance as WAV, get { text } back.
+  async function transcribeOnServer(audio) {
+    const startedAt = transcribeStartRef.current;
+    try {
+      const res = await fetch(sttRef.current.url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'audio/wav' },
+        body: encodeWav(audio, 16000),
+      });
+      if (!res.ok) throw new Error(`Speech-to-text failed: ${res.status} ${await res.text()}`);
+      const { text } = await res.json();
+      await onTranscript(text, { transcribeMs: Math.round(performance.now() - startedAt) });
+    } catch (err) {
+      setError(err.message || 'Speech-to-text failed.');
+      setStatus(micEnabledRef.current ? STATES.LISTENING : STATES.IDLE);
+    }
   }
 
   async function onTranscript(text, { transcribeMs } = {}) {
@@ -342,7 +384,8 @@ export function TZVoiceChat({
           if (ttsProvider === 'webspeech' && statusRef.current === STATES.SPEAKING) return;
           setStatus(STATES.TRANSCRIBING);
           transcribeStartRef.current = performance.now();
-          whisperWorkerRef.current?.postMessage({ type: 'transcribe', audio }, [audio.buffer]);
+          if (sttRef.current.provider === 'server') transcribeOnServer(audio);
+          else whisperWorkerRef.current?.postMessage({ type: 'transcribe', audio }, [audio.buffer]);
         },
         onError: (reason) => { setError(reason); setStatus(STATES.IDLE); },
         deviceId: selectedMicId || undefined,

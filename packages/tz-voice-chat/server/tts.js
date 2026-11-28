@@ -26,6 +26,12 @@ export function configureKokoro({ dtype, device, voice } = {}) {
 let _model       = null;
 let _loadPromise = null;
 
+/** Drop the loaded model so the next load picks up new dtype/device settings. */
+export function resetKokoro() {
+  _model = null;
+  _loadPromise = null;
+}
+
 /**
  * Start loading (or return the already-loaded) Kokoro model.
  * Safe to call multiple times — returns the same Promise until the model is

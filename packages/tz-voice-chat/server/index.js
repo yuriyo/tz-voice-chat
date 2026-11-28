@@ -5,82 +5,83 @@
  *   import { createVoiceAssistantRouter } from 'tz-voice-chat/server';
  *
  *   const app = express();
- *   const { router, ready } = createVoiceAssistantRouter();   // configured from env
+ *   const { router, ready } = createVoiceAssistantRouter();
  *   app.use('/api', router);
- *   await ready();                                            // pre-load server-side Kokoro
+ *   await ready();                                  // pre-load server-side Kokoro, if selected
  *
- * Routes (relative to the mount point): GET /config, GET /stats, POST /chat,
- * POST /tts, GET /models/*  (Hugging Face model proxy).
+ * Routes (relative to the mount point):
+ *   GET  /config           public configuration + which required settings are missing
+ *   GET  /settings         editable settings (secrets are never returned, only whether they are set)
+ *   PUT  /settings         save a partial update (persisted to the settings file, applied immediately)
+ *   GET  /settings/export  full settings INCLUDING secrets, as a downloadable JSON file
+ *   GET  /stats            server process memory
+ *   POST /chat   POST /stt   POST /tts   GET /models/*  (Hugging Face model proxy)
  *
- * Every option defaults to the matching environment variable, so
- * `createVoiceAssistantRouter()` with a populated .env is enough.
- * Requires the optional peer deps `express` and (for TTS_PROVIDER=server-kokoro) `kokoro-js`.
+ * Configuration precedence: defaults < environment variables (see shared/settingsSchema.js)
+ * < `options` < the saved settings file (written by the Settings page).
+ * Nothing is required up front: with no chat provider configured the app starts, uses the
+ * pre-configured speech models, and asks the user to finish setup in Settings.
  */
 
 import express from 'express';
 import { Readable } from 'node:stream';
-import { configureKokoro, loadKokoro, generateWav } from './tts.js';
+import { configureKokoro, loadKokoro, generateWav, resetKokoro } from './tts.js';
+import { createSettingsStore } from './settings.js';
+import { streamOpenAI, streamAnthropic, streamOpenAICompatible } from './chat.js';
+import { transcribeElevenLabs, synthesizeElevenLabs } from './elevenlabs.js';
+import { transcribeOpenAI } from './openai-stt.js';
 
 /**
- * @param {object} [options] Any value overrides its environment variable default.
- * @param {'openrouter'|'huggingface'} [options.provider]  OPENAI_PROVIDER (default 'openrouter')
- * @param {string} [options.openrouterApiKey]  OPENROUTER_API_KEY
- * @param {string} [options.openrouterModel]   OPENROUTER_MODEL (default 'gpt-4o-mini')
- * @param {string} [options.huggingfaceApiKey] HUGGINGFACE_API_KEY
- * @param {string} [options.ttsProvider]       TTS_PROVIDER: server-kokoro | openai | kokoro | webspeech
- * @param {string} [options.kokoroVoice]       KOKORO_VOICE
- * @param {string} [options.kokoroDtype]       KOKORO_DTYPE
- * @param {number} [options.kokoroSpeed]       KOKORO_SPEED speech-rate multiplier (default 1)
- * @param {string} [options.kokoroDevice]      KOKORO_DEVICE (server-side)
- * @param {string} [options.kokoroBrowserDevice] KOKORO_BROWSER_DEVICE
- * @param {string} [options.openaiApiKey]      OPENAI_API_KEY (for ttsProvider 'openai')
- * @param {string} [options.openaiTtsModel]    OPENAI_TTS_MODEL
- * @param {string} [options.openaiTtsVoice]    OPENAI_TTS_VOICE
- * @param {string} [options.whisperModel]      WHISPER_MODEL
- * @param {string} [options.whisperDtype]      WHISPER_DTYPE
- * @param {string} [options.whisperDevice]     WHISPER_DEVICE
- * @param {string} [options.webSpeechVoice]    WEBSPEECH_VOICE
- * @param {number} [options.webSpeechRate]     WEBSPEECH_RATE
- * @param {number} [options.webSpeechPitch]    WEBSPEECH_PITCH
- * @returns {{ router: import('express').Router, ready: () => Promise<void> }}
+ * @param {object} [options]
+ * @param {string} [options.settingsFile]  Where saved settings live. Default: $TZ_VOICE_CHAT_SETTINGS or ~/.tz-voice-chat/settings.json
+ * @param {object} [options.defaults]      Initial values for any setting (keys from shared/settingsSchema.js);
+ *                                         the saved settings file takes precedence over these.
+ * @returns {{ router: import('express').Router, ready: () => Promise<void>, settings: object }}
  */
-export function createVoiceAssistantRouter(options = {}) {
-  const env = process.env;
-  const o = {
-    provider:           env.OPENAI_PROVIDER        || 'openrouter',
-    openrouterApiKey:   env.OPENROUTER_API_KEY,
-    openrouterModel:    env.OPENROUTER_MODEL       || 'gpt-4o-mini',
-    huggingfaceApiKey:  env.HUGGINGFACE_API_KEY,
-    ttsProvider:        env.TTS_PROVIDER           || 'server-kokoro',
-    kokoroVoice:        env.KOKORO_VOICE           || 'af_bella',
-    kokoroDtype:        env.KOKORO_DTYPE           || 'q8',
-    kokoroDevice:       env.KOKORO_DEVICE          || 'cpu',
-    kokoroSpeed:        parseFloat(env.KOKORO_SPEED ?? '1') || 1,
-    kokoroBrowserDevice: env.KOKORO_BROWSER_DEVICE || 'wasm',
-    openaiApiKey:       env.OPENAI_API_KEY         || '',
-    openaiTtsModel:     env.OPENAI_TTS_MODEL       || 'tts-1',
-    openaiTtsVoice:     env.OPENAI_TTS_VOICE       || 'alloy',
-    whisperModel:       env.WHISPER_MODEL          || 'onnx-community/whisper-tiny.en',
-    whisperDtype:       env.WHISPER_DTYPE          || 'q8',
-    whisperDevice:      env.WHISPER_DEVICE         || 'cpu',
-    webSpeechVoice:     env.WEBSPEECH_VOICE        || '',
-    webSpeechRate:      parseFloat(env.WEBSPEECH_RATE  ?? '1'),
-    webSpeechPitch:     parseFloat(env.WEBSPEECH_PITCH ?? '1'),
-    ...options,
-  };
+export function createVoiceAssistantRouter({ settingsFile, defaults = {} } = {}) {
+  const settings = createSettingsStore({ file: settingsFile, options: defaults });
 
-  configureKokoro({ dtype: o.kokoroDtype, device: o.kokoroDevice, voice: o.kokoroVoice });
+  const applyKokoro = (o) => configureKokoro({ dtype: o.kokoroDtype, device: o.kokoroDevice, voice: o.kokoroVoice });
+  applyKokoro(settings.get());
+
+  // Server-side Kokoro must be reloaded when its parameters (or the provider) change.
+  settings.onChange((now, before) => {
+    const changed = ['kokoroDtype', 'kokoroDevice', 'kokoroVoice', 'ttsProvider'].some(k => now[k] !== before[k]);
+    if (!changed) return;
+    applyKokoro(now);
+    resetKokoro();
+    if (now.ttsProvider === 'server-kokoro') loadKokoro().catch(err => console.error('[Kokoro]', err.message));
+  });
 
   const router = express.Router();
   router.use(express.json());
 
-  // Tells the client how it is configured so it can pick the server proxy or
-  // fall back to an in-browser LLM, and which TTS/STT settings to use.
+  const chatModel = (o) => ({
+    huggingface: 'gpt2',
+    openrouter: o.openrouterModel,
+    openai: o.openaiChatModel,
+    'openai-compatible': o.compatModel,
+    anthropic: o.anthropicModel,
+    local: 'SmolLM2-360M-Instruct',
+  }[o.chatProvider] ?? '');
+
+  // Public configuration: tells the client how to wire STT/TTS/LLM, and what is still missing.
   router.get('/config', (req, res) => {
+    const o = settings.get();
+    const { missing } = settings.getPublic();
+    const chatReady = !missing.some(m => m.scope === 'chat');
     res.json({
-      hasApiKey: Boolean(o.openrouterApiKey) || Boolean(o.huggingfaceApiKey),
-      chatProvider: o.provider,
-      chatModel: o.provider === 'huggingface' ? 'gpt2' : o.openrouterModel,
+      chatProvider: o.chatProvider,
+      chatModel: chatModel(o),
+      chatReady,
+      hasApiKey: chatReady && o.chatProvider !== 'local', // true = chat goes through the server proxy
+      missing,
+      systemPrompt: o.systemPrompt,
+      sttProvider: o.sttProvider,
+      openaiSttModel: o.openaiSttModel,
+      elevenlabsSttModel: o.elevenlabsSttModel,
+      elevenlabsVoiceId: o.elevenlabsVoiceId,
+      elevenlabsTtsModel: o.elevenlabsTtsModel,
       kokoroDevice: o.kokoroDevice,
       kokoroSpeed: o.kokoroSpeed,
       kokoroDtype: o.kokoroDtype,
@@ -98,6 +99,29 @@ export function createVoiceAssistantRouter(options = {}) {
     });
   });
 
+  // ── Settings ────────────────────────────────────────────────────────────────
+  router.get('/settings', (req, res) => {
+    res.json({ ...settings.getPublic(), file: settings.file });
+  });
+
+  router.put('/settings', (req, res) => {
+    // Accept either a bare object or the export format ({ settings: {...} }).
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const patch = body.settings && typeof body.settings === 'object' ? body.settings : body;
+    try {
+      const { ignored } = settings.update(patch);
+      res.json({ ...settings.getPublic(), file: settings.file, ignored });
+    } catch (err) {
+      console.error('[/settings]', err);
+      res.status(500).send(`Could not save settings: ${err.message}`);
+    }
+  });
+
+  router.get('/settings/export', (req, res) => {
+    res.setHeader('Content-Disposition', 'attachment; filename="tz-voice-chat-settings.json"');
+    res.json({ format: 'tz-voice-chat-settings', version: 1, settings: settings.exportAll() });
+  });
+
   // Server process memory, shown in the client's info card.
   router.get('/stats', (req, res) => {
     const { rss, heapUsed } = process.memoryUsage();
@@ -105,15 +129,16 @@ export function createVoiceAssistantRouter(options = {}) {
   });
 
   router.post('/chat', async (req, res) => {
+    const o = settings.get();
     const { messages } = req.body;
     if (!messages || !Array.isArray(messages)) {
       return res.status(400).send('Invalid request payload');
     }
 
     try {
-      if (o.provider === 'huggingface') {
+      if (o.chatProvider === 'huggingface') {
         if (!o.huggingfaceApiKey) {
-          return res.status(500).send('Hugging Face API key is missing');
+          return res.status(500).send('Hugging Face token is missing — set it in Settings');
         }
         const prompt = messages.map(m => `${m.role}: ${m.content}`).join('\n') + '\nassistant:';
         const response = await fetch('https://api-inference.huggingface.co/models/gpt2', {
@@ -133,58 +158,97 @@ export function createVoiceAssistantRouter(options = {}) {
         return;
       }
 
+      if (o.chatProvider === 'openai') {
+        if (!o.openaiApiKey) return res.status(500).send('OpenAI API key is missing — set it in Settings');
+        return await streamOpenAI(res, { apiKey: o.openaiApiKey, model: o.openaiChatModel, messages });
+      }
+
+      if (o.chatProvider === 'openai-compatible') {
+        let base;
+        try {
+          base = new URL(o.compatBaseUrl);
+          if (!/^https?:$/.test(base.protocol)) throw new Error('not http(s)');
+        } catch (_) {
+          return res.status(400).send('The OpenAI-compatible server URL is invalid — fix it in Settings');
+        }
+        if (!o.compatModel) return res.status(400).send('The OpenAI-compatible model name is missing — set it in Settings');
+        try {
+          return await streamOpenAICompatible(res, {
+            url: `${base.href.replace(/\/$/, '')}/chat/completions`,
+            apiKey: o.compatApiKey,
+            body: { model: o.compatModel, messages, max_tokens: 1250, temperature: 0.7 },
+          });
+        } catch (err) {
+          return res.status(502).send(`Could not reach the OpenAI-compatible server at ${base.origin}: ${err.cause?.code || err.message}`);
+        }
+      }
+
+      if (o.chatProvider === 'anthropic') {
+        if (!o.anthropicApiKey) return res.status(500).send('Anthropic API key is missing — set it in Settings');
+        return await streamAnthropic(res, { apiKey: o.anthropicApiKey, model: o.anthropicModel, messages });
+      }
+
+      if (o.chatProvider !== 'openrouter') {
+        return res.status(400).send('No server-side chat provider is configured — choose one in Settings');
+      }
       if (!o.openrouterApiKey) {
-        return res.status(500).send('OpenRouter API key is missing');
+        return res.status(500).send('OpenRouter API key is missing — set it in Settings');
       }
-
-      const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${o.openrouterApiKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          model: o.openrouterModel,
-          messages,
-          stream: true,
-          max_tokens: 1250,
-          temperature: 0.7,
-        }),
+      await streamOpenAICompatible(res, {
+        url: 'https://openrouter.ai/api/v1/chat/completions',
+        apiKey: o.openrouterApiKey,
+        body: { model: o.openrouterModel, messages, max_tokens: 1250, temperature: 0.7 },
       });
-
-      if (!response.ok) {
-        return res.status(response.status).send(await response.text());
-      }
-
-      res.setHeader('Content-Type', 'text/plain;charset=UTF-8');
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        res.write(decoder.decode(value, { stream: true }));
-      }
-      res.end();
     } catch (err) {
       console.error(err);
       res.status(500).send(err.message || 'Unexpected proxy error');
     }
   });
 
+  // Speech-to-text for providers that run on the server (OpenAI, ElevenLabs). Body: a WAV file.
+  router.post('/stt', express.raw({ type: ['audio/*', 'application/octet-stream'], limit: '25mb' }), async (req, res) => {
+    const o = settings.get();
+    const providers = {
+      elevenlabs: { name: 'ElevenLabs', key: o.elevenlabsApiKey, run: transcribeElevenLabs, model: o.elevenlabsSttModel, language: o.elevenlabsLanguage },
+      openai: { name: 'OpenAI', key: o.openaiApiKey, run: transcribeOpenAI, model: o.openaiSttModel, language: o.openaiSttLanguage },
+    };
+    const sp = providers[o.sttProvider];
+    if (!sp) {
+      return res.status(400).send('Server-side speech-to-text is not enabled — choose a provider in Settings');
+    }
+    if (!sp.key) return res.status(500).send(`${sp.name} API key is missing — set it in Settings`);
+    if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).send('Send the audio as the request body (audio/wav)');
+    try {
+      const out = await sp.run({
+        apiKey: sp.key,
+        model: sp.model,
+        language: sp.language,
+        audio: req.body,
+        contentType: req.headers['content-type'] || 'audio/wav',
+      });
+      if (!out.ok) return res.status(out.status).send(out.body);
+      res.json({ text: out.text });
+    } catch (err) {
+      console.error('[/stt]', err);
+      res.status(500).send(err.message || 'STT error');
+    }
+  });
+
   router.post('/tts', async (req, res) => {
+    const o = settings.get();
     const { text, voice, model, speed } = req.body;
     if (!text) return res.status(400).send('text is required');
 
     try {
       if (o.ttsProvider === 'server-kokoro') {
-        const wavBuf = await generateWav(text, voice || o.kokoroVoice, Number(speed) > 0 ? Number(speed) : 1);
+        const wavBuf = await generateWav(text, voice || o.kokoroVoice, Number(speed) > 0 ? Number(speed) : o.kokoroSpeed || 1);
         res.setHeader('Content-Type', 'audio/wav');
         res.setHeader('Content-Length', String(wavBuf.length));
         return res.end(wavBuf);
       }
 
       if (o.ttsProvider === 'openai') {
-        if (!o.openaiApiKey) return res.status(500).send('OPENAI_API_KEY is not configured');
+        if (!o.openaiApiKey) return res.status(500).send('OpenAI API key is missing — set it in Settings');
         const response = await fetch('https://api.openai.com/v1/audio/speech', {
           method: 'POST',
           headers: {
@@ -210,8 +274,22 @@ export function createVoiceAssistantRouter(options = {}) {
         return res.end();
       }
 
+      if (o.ttsProvider === 'elevenlabs') {
+        if (!o.elevenlabsApiKey) return res.status(500).send('ElevenLabs API key is missing — set it in Settings');
+        const out = await synthesizeElevenLabs({
+          apiKey: o.elevenlabsApiKey,
+          voiceId: voice || o.elevenlabsVoiceId,
+          model: model || o.elevenlabsTtsModel,
+          text,
+        });
+        if (!out.ok) return res.status(out.status).send(out.body);
+        res.setHeader('Content-Type', out.contentType);
+        res.setHeader('Content-Length', String(out.audio.length));
+        return res.end(out.audio);
+      }
+
       // 'kokoro' (browser) / 'webspeech' — the client synthesises audio itself.
-      return res.status(400).send(`TTS_PROVIDER "${o.ttsProvider}" does not use a server-side audio endpoint`);
+      return res.status(400).send(`TTS provider "${o.ttsProvider}" does not use a server-side audio endpoint`);
     } catch (err) {
       console.error('[/tts]', err);
       res.status(500).send(err.message || 'TTS error');
@@ -254,10 +332,11 @@ export function createVoiceAssistantRouter(options = {}) {
 
   // Load server-side Kokoro eagerly so the first TTS request has no cold start.
   async function ready() {
-    if (o.ttsProvider === 'server-kokoro') await loadKokoro();
+    if (settings.get().ttsProvider === 'server-kokoro') await loadKokoro();
   }
 
-  return { router, ready };
+  return { router, ready, settings };
 }
 
+export { createVendorRouter } from './vendor.js';
 export { loadKokoro, generateWav };

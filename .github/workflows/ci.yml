@@ -28,3 +28,37 @@ jobs:
         run: |
           node scripts/copy-vendor.mjs
           npm run build
+
+  install-smoke:
+    name: Install the packed package and start the CLI
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Pack tz-voice-chat
+        working-directory: packages/tz-voice-chat
+        run: |
+          npm pack --pack-destination "$RUNNER_TEMP"
+      - name: Install the tarball into an empty project (with install scripts, like a real user)
+        run: |
+          mkdir "$RUNNER_TEMP/consumer" && cd "$RUNNER_TEMP/consumer"
+          npm init -y >/dev/null
+          npm install "$RUNNER_TEMP"/tz-voice-chat-*.tgz
+      - name: Start the CLI and hit it
+        working-directory: ${{ runner.temp }}/consumer
+        env:
+          TZ_VOICE_CHAT_SETTINGS: ${{ runner.temp }}/settings.json
+        run: |
+          npx tz-voice-chat --port 3111 &
+          for i in $(seq 1 20); do curl -sf localhost:3111/api/config >/dev/null && break; sleep 1; done
+          curl -sf localhost:3111/api/config | tee /dev/stderr | grep -q '"chatReady":false'
+          curl -sf localhost:3111/ | grep -q '<div id="root">'
+          for f in ort/ort.wasm.min.js vad/bundle.min.js vad/silero_vad_legacy.onnx transformers/transformers.min.js kokoro/kokoro.web.js; do
+            curl -sf -o /dev/null "localhost:3111/vendor/$f" || { echo "missing vendor/$f"; exit 1; }
+          done
+          curl -sf -X PUT localhost:3111/api/settings -H 'content-type: application/json' -d '{"chatProvider":"local"}' | grep -q '"missing":\[\]'
+

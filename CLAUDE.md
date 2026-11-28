@@ -6,10 +6,14 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 A browser voice assistant (mic → VAD → Whisper STT → LLM → TTS) in one repo, split by design so the **package holds all the logic and the app is a minimal demo wrapper**:
 
-- **`packages/tz-voice-chat/`**: the library, published to npm as `tz-voice-chat`. Client: `VoiceAssistant` (full UI), `useVoiceAssistant` (config fetch, LLM backend selection, memory polling, Esc), `TZVoiceChat` (pipeline hook), `AIAssistantButton`. Server: `tz-voice-chat/server` exports `createVoiceAssistantRouter()` (Express router: `/config`, `/stats`, `/chat`, `/tts`, `/models/*`).
+- **`packages/tz-voice-chat/`**: the library, published to npm as `tz-voice-chat`. It is also a runnable product: `npx tz-voice-chat` (`bin/tz-voice-chat.js` → `server/run.js`) serves the API router, `/vendor/*` assets (straight from `node_modules`, `server/vendor.js`) and a prebuilt client page (`dist-app/`, built from `app/`). Client: `VoiceAssistant` (full UI incl. Settings page), `SettingsPanel`, `useVoiceAssistant`, `TZVoiceChat` (pipeline hook), `AIAssistantButton`. Server: `tz-voice-chat/server` exports `createVoiceAssistantRouter()`.
 - **Root app** (`src/App.jsx`, `server/index.js`): renders `<VoiceAssistant />` and mounts the router at `/api`, then serves `dist/`. New features belong in the package, not here.
 
 No test or lint tooling is configured.
+
+## Settings model
+
+`packages/tz-voice-chat/shared/settingsSchema.js` is the single source of truth (keys, labels, env var names, defaults, secret flags, `showWhen`, "missing parameter" rules); the server and the Settings form both import it. Effective settings = defaults < env vars < router `defaults` option < saved settings file (`~/.tz-voice-chat/settings.json`, mode 0600, `server/settings.js`). Saving via `PUT /api/settings` applies immediately (server Kokoro reloads when its params change; the client calls `reload()` from `useVoiceAssistant`). Secrets never go to the page (`GET /settings` returns only `secretsSet`); only `GET /settings/export` includes them. Defaults are Whisper small.en fp32/webgpu, browser Kokoro af_bella fp32/webgpu, and the in-browser SmolLM2 chat (provider `local`); if a chosen provider lacks a required value (e.g. an API key) the app still starts and shows a setup notice. Add a setting by adding a field to the schema (plus wiring where it is consumed).
 
 ## Commands
 
@@ -20,12 +24,12 @@ Root app:
 - Container flow (README's supported path): `docker compose up --build`, then open http://localhost:3000. Changed `.env` values are only picked up after `docker compose up -d --force-recreate`.
 
 Library (`packages/tz-voice-chat`):
-- `npm run build` (in that directory) — builds the client bundle to `dist/` (`index.js`, `index.cjs`, `style.css`, worker assets). `dist/` is gitignored; the Dockerfile builds it. The server half (`server/`) is plain ESM shipped as source, no build. Bump `version` for publishes (`prepublishOnly` runs the build).
+- `npm run build` (in that directory) — builds the library bundle to `dist/` and the standalone page to `dist-app/` (both gitignored; the Dockerfile builds `dist/`). `npm start` runs the CLI (`--port`, `--host`, `--settings`). The server half (`server/`) is plain ESM shipped as source, no build. Bump `version` for publishes (`prepublishOnly` runs the build).
 - The root app depends on it as `file:packages/tz-voice-chat` (symlink in `node_modules`), so Docker and dev both use the in-repo copy, never the registry one.
 
-Release: `.github/workflows/release.yml` publishes the library to npm and creates a GitHub Release when a `v<version>` tag is pushed (the tag must equal `packages/tz-voice-chat/package.json` version; pre-release versions like `1.2.0-beta.1` publish under the `next` dist-tag). Needs the repo secret `NPM_TOKEN`. To release: bump the version, commit, `git tag v<version> && git push origin v<version>`. `ci.yml` builds the library and app and runs `npm publish --dry-run` on PRs and pushes to `main`.
+Release: `.github/workflows/release.yml` publishes the library to npm and creates a GitHub Release when a `v<version>` tag is pushed (the tag must equal `packages/tz-voice-chat/package.json` version; pre-release versions like `1.2.0-beta.1` publish under the `next` dist-tag). Needs the repo secret `NPM_TOKEN`. To release: bump the version, commit, `git tag v<version> && git push origin v<version>`. `ci.yml` builds the library and app, runs `npm publish --dry-run`, and an `install-smoke` job that installs the packed tarball into an empty project (with install scripts) and starts the CLI.
 
-Config is via `.env` (see `.env.example`): `OPENAI_PROVIDER` (`openrouter`|`huggingface`) with matching API key, `TTS_PROVIDER` (`server-kokoro`|`openai`|`kokoro`|`webspeech`), plus Whisper/Kokoro model, dtype, and device settings. `createVoiceAssistantRouter(options)` reads these env vars by default; options override.
+The demo app is configured via `.env` (see `.env.example`) as initial values — the same env var names the schema maps — and the Settings page can override them at runtime (saved file inside the container is lost on recreate unless `~/.tz-voice-chat` is a volume). The Whisper `device` is `wasm`|`webgpu` (`cpu` is accepted as an alias for `wasm`).
 
 ## Architecture
 

@@ -18,8 +18,9 @@ COPY packages/tz-voice-chat/package.json ./packages/tz-voice-chat/package.json
 RUN npm install --production
 COPY --from=builder /workspace/dist ./dist
 COPY --from=builder /workspace/server ./server
-# The server half of the library (tz-voice-chat/server) is plain ESM, shipped as source.
+# The server half of the library (tz-voice-chat/server + shared schema) is plain ESM, shipped as source.
 COPY --from=builder /workspace/packages/tz-voice-chat/server ./packages/tz-voice-chat/server
+COPY --from=builder /workspace/packages/tz-voice-chat/shared ./packages/tz-voice-chat/shared
 COPY --from=builder /workspace/.env.example ./
 
 EXPOSE 3000

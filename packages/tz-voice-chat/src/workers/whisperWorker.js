@@ -6,7 +6,9 @@ self.onmessage = async (event) => {
 
   if (type === 'init') {
     const model = event.data.model || 'onnx-community/whisper-tiny.en';
-    const device = event.data.device || 'cpu';
+    // In the browser transformers.js accepts only 'wasm' | 'webgpu'; 'cpu' is the legacy name for wasm.
+    const requested = event.data.device || 'wasm';
+    const device = requested === 'cpu' ? 'wasm' : requested;
     const remoteHost = event.data.modelProxyUrl || '/api/models/';
     let dtype = event.data.dtype || 'q8';
     if (device === 'webgpu' && (dtype === 'q4' || dtype === 'q8')) {

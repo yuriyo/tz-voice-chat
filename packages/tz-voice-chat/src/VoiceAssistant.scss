@@ -215,3 +215,51 @@
   border-radius: 1px;
   animation: tz-va-cursor-blink 0.7s step-end infinite;
 }
+
+// ── Header gear + notice ──────────────────────────────────────────
+.tz-va__header-right { display: inline-flex; align-items: center; gap: 10px; }
+.tz-va__gear {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 34px; height: 34px; padding: 0; border-radius: 50%;
+  background: rgba(148, 163, 184, 0.14); color: #cbd5e1;
+  &:hover { background: rgba(148, 163, 184, 0.26); }
+  &--on { background: rgba(37, 99, 235, 0.35); color: #fff; }
+}
+.tz-va__notice {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  background: rgba(234, 179, 8, 0.12);
+  border-color: rgba(234, 179, 8, 0.45);
+  color: #fde68a;
+  font-size: 0.88rem;
+  line-height: 1.45;
+  button { flex-shrink: 0; background: rgba(234, 179, 8, 0.85); color: #1c1917; font-weight: 600; }
+}
+.tz-va__settings .tz-va__notice { display: block; margin-bottom: 10px; padding: 9px 12px; border: 1px solid rgba(234, 179, 8, 0.45); border-radius: 10px; font-size: 0.88rem; }
+
+// ── Settings page ─────────────────────────────────────────────────
+.tz-va__settings {
+  display: grid; gap: 12px;
+
+  fieldset { border: 1px solid rgba(148, 163, 184, 0.18); border-radius: 10px; padding: 10px 14px 12px; margin: 0; display: grid; gap: 10px; }
+  legend { padding: 0 6px; color: #94a3b8; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.07em; }
+  code { color: #cbd5e1; word-break: break-all; }
+}
+.tz-va__field {
+  display: grid; gap: 4px;
+  label { display: block; font-size: 0.82rem; color: #cbd5e1; em { color: #fbbf24; font-style: normal; } }
+  small { color: #64748b; font-size: 0.72rem; }
+  input, select, textarea {
+    width: 100%; padding: 8px 12px; border-radius: 10px;
+    border: 1px solid rgba(148, 163, 184, 0.2); background: rgba(15, 23, 42, 0.7); color: #e2e8f0;
+    font: inherit; font-size: 0.88rem;
+    &:focus { outline: none; border-color: rgba(249, 115, 22, 0.55); }
+  }
+  textarea { resize: vertical; }
+  &--missing input, &--missing select { border-color: rgba(234, 179, 8, 0.7); }
+}
+.tz-va__secret { display: flex; align-items: center; gap: 8px; input { flex: 1; } }
+.tz-va__link { background: none; padding: 4px 6px; color: #93c5fd; font-size: 0.8rem; &:hover { transform: none; text-decoration: underline; } }
+.tz-va__actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tz-va__spacer { flex: 1; }
+.tz-va__secondary { background: rgba(148, 163, 184, 0.18); color: #e2e8f0; }
+.tz-va__status { margin: 0; font-size: 0.82rem; &--ok { color: #86efac; } &--error { color: #fca5a5; } }

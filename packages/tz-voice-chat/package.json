@@ -1,7 +1,7 @@
 {
   "name": "tz-voice-chat",
-  "version": "1.1.2",
-  "description": "React hook for a full voice-chat pipeline: VAD → Whisper STT → custom AI processor → Kokoro/OpenAI/WebSpeech TTS.",
+  "version": "1.2.0",
+  "description": "Voice assistant: React hook + UI and a ready-to-run server/CLI. VAD → Whisper STT → LLM → Kokoro/OpenAI/WebSpeech TTS, configurable from a Settings page.",
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
@@ -15,14 +15,33 @@
   },
   "files": [
     "dist",
+    "dist-app",
     "server",
+    "shared",
+    "bin",
     "README.md"
   ],
   "scripts": {
-    "build": "vite build",
+    "build": "vite build && vite build --config vite.app.config.js",
+    "start": "node bin/tz-voice-chat.js",
     "prepublishOnly": "npm run build"
   },
-  "keywords": ["react", "hook", "voice", "chat", "speech", "stt", "tts", "whisper", "kokoro", "vad", "ai"],
+  "keywords": [
+    "ai",
+    "chat",
+    "cli",
+    "hook",
+    "kokoro",
+    "react",
+    "server",
+    "speech",
+    "stt",
+    "tts",
+    "vad",
+    "voice",
+    "voice-assistant",
+    "whisper"
+  ],
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -36,13 +55,19 @@
   },
   "peerDependencies": {
     "react": ">=18",
-    "@huggingface/transformers": ">=3",
-    "@ricky0123/vad-web": ">=0.0.29",
-    "kokoro-js": "*",
-    "express": ">=4"
+    "react-dom": ">=18"
   },
-  "peerDependenciesMeta": {
-    "kokoro-js": { "optional": true },
-    "express": { "optional": true }
+  "bin": {
+    "tz-voice-chat": "bin/tz-voice-chat.js"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "3.5.1",
+    "@ricky0123/vad-web": "0.0.29",
+    "express": "^4.18.2",
+    "kokoro-js": "1.2.1",
+    "onnxruntime-web": "1.22.0"
+  },
+  "engines": {
+    "node": ">=18"
   }
 }

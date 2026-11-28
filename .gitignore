@@ -10,3 +10,4 @@ docker-compose.override.yml
 
 # Built library output (built in the Dockerfile / by npm run build in the package)
 packages/tz-voice-chat/dist/
+packages/tz-voice-chat/dist-app/
