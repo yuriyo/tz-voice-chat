@@ -23,6 +23,8 @@ Library (`packages/tz-voice-chat`):
 - `npm run build` (in that directory) — builds the client bundle to `dist/` (`index.js`, `index.cjs`, `style.css`, worker assets). `dist/` is gitignored; the Dockerfile builds it. The server half (`server/`) is plain ESM shipped as source, no build. Bump `version` for publishes (`prepublishOnly` runs the build).
 - The root app depends on it as `file:packages/tz-voice-chat` (symlink in `node_modules`), so Docker and dev both use the in-repo copy, never the registry one.
 
+Release: `.github/workflows/release.yml` publishes the library to npm and creates a GitHub Release when a `v<version>` tag is pushed (the tag must equal `packages/tz-voice-chat/package.json` version; pre-release versions like `1.2.0-beta.1` publish under the `next` dist-tag). Needs the repo secret `NPM_TOKEN`. To release: bump the version, commit, `git tag v<version> && git push origin v<version>`. `ci.yml` builds the library and app and runs `npm publish --dry-run` on PRs and pushes to `main`.
+
 Config is via `.env` (see `.env.example`): `OPENAI_PROVIDER` (`openrouter`|`huggingface`) with matching API key, `TTS_PROVIDER` (`server-kokoro`|`openai`|`kokoro`|`webspeech`), plus Whisper/Kokoro model, dtype, and device settings. `createVoiceAssistantRouter(options)` reads these env vars by default; options override.
 
 ## Architecture

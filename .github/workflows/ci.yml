@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  package:
+    name: Build and pack tz-voice-chat
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Build library
+        working-directory: packages/tz-voice-chat
+        run: npm run build
+      - name: Check the package would publish cleanly
+        working-directory: packages/tz-voice-chat
+        run: npm publish --dry-run
+      - name: Build demo app
+        run: |
+          node scripts/copy-vendor.mjs
+          npm run build

@@ -1,0 +1,71 @@
+name: Release
+
+# Publishes packages/tz-voice-chat to npm and creates a GitHub Release.
+#
+# To cut a release:
+#   1. bump "version" in packages/tz-voice-chat/package.json and commit it
+#   2. git tag v<version> && git push origin v<version>
+#
+# Requires the repository secret NPM_TOKEN (an npm automation/granular token with
+# publish rights for tz-voice-chat).
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: write     # create the GitHub Release
+  id-token: write     # npm provenance
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          registry-url: https://registry.npmjs.org
+
+      - name: Verify tag matches package version
+        id: version
+        run: |
+          PKG_VERSION=$(node -p "require('./packages/tz-voice-chat/package.json').version")
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          if [ "$PKG_VERSION" != "$TAG_VERSION" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match packages/tz-voice-chat/package.json version $PKG_VERSION"
+            exit 1
+          fi
+          echo "version=$PKG_VERSION" >> "$GITHUB_OUTPUT"
+          # Pre-release versions (1.2.0-beta.1) go to the "next" dist-tag, not "latest".
+          if [[ "$PKG_VERSION" == *-* ]]; then echo "tag=next" >> "$GITHUB_OUTPUT"; else echo "tag=latest" >> "$GITHUB_OUTPUT"; fi
+
+      - run: npm ci
+
+      - name: Build and pack
+        working-directory: packages/tz-voice-chat
+        run: |
+          npm run build
+          npm pack
+
+      - name: Publish to npm
+        working-directory: packages/tz-voice-chat
+        run: npm publish --provenance --access public --tag "${{ steps.version.outputs.tag }}"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+      - name: Create GitHub Release
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            "packages/tz-voice-chat/tz-voice-chat-${{ steps.version.outputs.version }}.tgz" \
+            --title "tz-voice-chat ${{ steps.version.outputs.version }}" \
+            --generate-notes \
+            ${{ contains(steps.version.outputs.version, '-') && '--prerelease' || '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}

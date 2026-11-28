@@ -24,6 +24,16 @@
   },
   "keywords": ["react", "hook", "voice", "chat", "speech", "stt", "tts", "whisper", "kokoro", "vad", "ai"],
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yuriyo/tz-voice-chat.git",
+    "directory": "packages/tz-voice-chat"
+  },
+  "homepage": "https://github.com/yuriyo/tz-voice-chat#readme",
+  "bugs": "https://github.com/yuriyo/tz-voice-chat/issues",
+  "publishConfig": {
+    "access": "public"
+  },
   "peerDependencies": {
     "react": ">=18",
     "@huggingface/transformers": ">=3",
