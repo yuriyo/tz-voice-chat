@@ -15,7 +15,9 @@ jobs:
         with:
           node-version: 20
           cache: npm
-      - run: npm ci
+      # --ignore-scripts: onnxruntime-node's postinstall tries to fetch CUDA binaries and fails on
+      # Linux runners; nothing in the library/app build needs it.
+      - run: npm ci --ignore-scripts
       - name: Build library
         working-directory: packages/tz-voice-chat
         run: npm run build

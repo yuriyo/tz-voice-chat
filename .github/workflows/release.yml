@@ -46,7 +46,9 @@ jobs:
           # Pre-release versions (1.2.0-beta.1) go to the "next" dist-tag, not "latest".
           if [[ "$PKG_VERSION" == *-* ]]; then echo "tag=next" >> "$GITHUB_OUTPUT"; else echo "tag=latest" >> "$GITHUB_OUTPUT"; fi
 
-      - run: npm ci
+      # --ignore-scripts: onnxruntime-node's postinstall tries to fetch CUDA binaries and fails on
+      # Linux runners; nothing in the library/app build needs it.
+      - run: npm ci --ignore-scripts
 
       - name: Build and pack
         working-directory: packages/tz-voice-chat
