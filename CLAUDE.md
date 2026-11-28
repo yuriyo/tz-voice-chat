@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 A browser voice assistant (mic → VAD → Whisper STT → LLM → TTS) split into two parts in one repo:
 
 - **Root app** (`src/`, `server/`): a demo React + Express app that consumes the library.
-- **`packages/tz-voice-chat/`**: the reusable library (`TZVoiceChat` hook + `AIAssistantButton` component), published to npm as `tz-voice-chat`. The root app depends on it via the npm registry in production builds, but aliases to its source in dev.
+- **`packages/tz-voice-chat/`**: the reusable library (`TZVoiceChat` hook + `AIAssistantButton` component), published to npm as `tz-voice-chat`. The root app aliases to its source in dev; the Docker build builds it from this repo and links it in place of the npm-registry copy.
 
 No test or lint tooling is configured.
 
@@ -17,10 +17,10 @@ Root app:
 - `npm run dev` — Vite dev server on :5173, proxies `/api` to :3000. Requires the Express server running (`npm run server`) for `/api/*`.
 - `npm run server` — Express backend on :3000 (also serves `dist/` in production).
 - `npm run build` — Vite production build to `dist/`. Run `node scripts/copy-vendor.mjs` first (populates `public/vendor/`).
-- Container flow (README's supported path): `docker compose up --build`, then open http://localhost:3000. The Dockerfile runs `copy-vendor.mjs` then `npm run build`.
+- Container flow (README's supported path): `docker compose up --build`, then open http://localhost:3000. The Dockerfile builds `packages/tz-voice-chat`, symlinks it over `node_modules/tz-voice-chat`, then runs `copy-vendor.mjs` and `npm run build`. Changed `.env` values are only picked up after `docker compose up -d --force-recreate`.
 
 Library (`packages/tz-voice-chat`):
-- `npm run build` (in that directory) — builds `dist/index.js`, `dist/index.cjs`, `dist/style.css`. `dist/` is committed, so rebuild and commit it when changing library source. Bump `version` in its `package.json` for publishes (`prepublishOnly` runs the build).
+- `npm run build` (in that directory) — builds `dist/index.js`, `dist/index.cjs`, `dist/style.css`. `dist/` is gitignored and not committed; the Dockerfile builds it, so no manual rebuild is needed for the container. Bump `version` in its `package.json` for publishes (`prepublishOnly` runs the build).
 
 Config is via `.env` (see `.env.example`): `OPENAI_PROVIDER` (`openrouter`|`huggingface`) with matching API key, `TTS_PROVIDER` (`server-kokoro`|`openai`|`kokoro`|`webspeech`), plus Whisper/Kokoro model, dtype, and device settings.
 
@@ -36,6 +36,6 @@ Config is via `.env` (see `.env.example`): `OPENAI_PROVIDER` (`openrouter`|`hugg
 
 ## Gotchas
 
-- Dev vs prod resolution: in `vite.config.js`, dev aliases `tz-voice-chat` (and `tz-voice-chat/style.css` → the SCSS source) to `packages/tz-voice-chat/src`, so library edits hot-reload. Production builds use the built package, so a stale `dist` or unpublished version affects only prod builds.
+- Dev vs prod resolution: in `vite.config.js`, dev aliases `tz-voice-chat` (and `tz-voice-chat/style.css` → the SCSS source) to `packages/tz-voice-chat/src`, so library edits hot-reload. Production (Docker) builds use the library built from `packages/` in the same build, so library source changes reach the container without publishing to npm.
 - The library's `vite.config.js` has a `fixWorkerUrls` plugin that rewrites absolute `"/assets/` worker URLs to `"./assets/` so consumers can resolve the worker from `node_modules`. Don't remove it.
 - `voice-assistant-implementation-plan.md` is the original design doc (fully in-browser design); the current implementation also has a server-side TTS/proxy path, so the code is the source of truth.
