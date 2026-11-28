@@ -15,7 +15,7 @@ on:
 
 permissions:
   contents: write     # create the GitHub Release
-  id-token: write     # npm provenance
+  id-token: write     # npm provenance (used only when the repo is public)
 
 concurrency:
   group: release-${{ github.ref }}
@@ -58,7 +58,8 @@ jobs:
 
       - name: Publish to npm
         working-directory: packages/tz-voice-chat
-        run: npm publish --provenance --access public --tag "${{ steps.version.outputs.tag }}"
+        # npm provenance only supports public source repos, so it is enabled only when this one is public.
+        run: npm publish ${{ github.event.repository.private == false && '--provenance' || '' }} --access public --tag "${{ steps.version.outputs.tag }}"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
