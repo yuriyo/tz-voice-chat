@@ -12,8 +12,16 @@
 
 import { KokoroTTS } from 'kokoro-js';
 
-const DTYPE        = process.env.KOKORO_DTYPE  || 'q8';
-const DEFAULT_VOICE = process.env.KOKORO_VOICE || 'af_bella';
+let DTYPE         = process.env.KOKORO_DTYPE  || 'q8';
+let DEVICE        = process.env.KOKORO_DEVICE || 'cpu';   // Node onnxruntime: cpu
+let DEFAULT_VOICE = process.env.KOKORO_VOICE  || 'af_bella';
+
+/** Override the env-derived defaults (call before the model is first loaded). */
+export function configureKokoro({ dtype, device, voice } = {}) {
+  if (dtype) DTYPE = dtype;
+  if (device) DEVICE = device;
+  if (voice) DEFAULT_VOICE = voice;
+}
 
 let _model       = null;
 let _loadPromise = null;
@@ -32,7 +40,7 @@ export function loadKokoro() {
 
   _loadPromise = KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-ONNX', {
     dtype:  DTYPE,
-    device: 'cpu',   // Node.js onnxruntime uses CPU; WebGPU is browser-only
+    device: DEVICE,
   }).then(model => {
     _model       = model;
     _loadPromise = null;
@@ -50,11 +58,12 @@ export function loadKokoro() {
  * Generate speech and return a complete WAV file as a Node.js Buffer.
  * @param {string} text
  * @param {string} [voice]
+ * @param {number} [speed] speech-rate multiplier (default 1)
  * @returns {Promise<Buffer>}
  */
-export async function generateWav(text, voice = DEFAULT_VOICE) {
+export async function generateWav(text, voice = DEFAULT_VOICE, speed = 1) {
   const tts    = await loadKokoro();
-  const result = await tts.generate(text, { voice });
+  const result = await tts.generate(text, { voice, speed });
 
   // kokoro-js returns { audio: Float32Array, sampling_rate: number }
   const samples    = result?.audio ?? result;

@@ -1,5 +1,9 @@
-export async function sendChatRequest(messages, signal) {
-  const response = await fetch('/api/chat', {
+/**
+ * POST the conversation to the server chat proxy and return { stream } — an async
+ * generator factory yielding response text deltas (parses OpenAI-style SSE).
+ */
+export async function sendChatRequest(messages, signal, url = '/api/chat') {
+  const response = await fetch(url, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json'

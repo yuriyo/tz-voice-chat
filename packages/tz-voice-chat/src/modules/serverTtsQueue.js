@@ -1,4 +1,6 @@
-export function createServerTtsQueue({ voice = '', onPlayStart, url = '/api/tts' } = {}) {
+import { trimSilence } from './audioUtils.js';
+
+export function createServerTtsQueue({ voice = '', speed = 1, onPlayStart, url = '/api/tts' } = {}) {
   const ctx = new AudioContext();
   const queue = [];
   let playing = false;
@@ -8,13 +10,14 @@ export function createServerTtsQueue({ voice = '', onPlayStart, url = '/api/tts'
   async function fetchAndDecode(text) {
     const body = { text };
     if (voice) body.voice = voice;
+    if (speed !== 1) body.speed = speed;
     const res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
     if (!res.ok) throw new Error(`TTS ${res.status}: ${await res.text()}`);
-    return ctx.decodeAudioData(await res.arrayBuffer());
+    return trimSilence(ctx, await ctx.decodeAudioData(await res.arrayBuffer()));
   }
 
   async function playBuffer(buf) {

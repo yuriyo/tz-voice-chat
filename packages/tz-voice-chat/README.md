@@ -178,3 +178,34 @@ TZVoiceChat hook
 AIAssistantButton component
 └── 5-state animated button with waveform visualiser and mic selector
 ```
+
+---
+
+## Full assistant in two files (UI + server)
+
+Besides the `TZVoiceChat` hook, the package ships a ready-made UI and the matching Express backend.
+
+**Client**
+
+```jsx
+import { VoiceAssistant } from 'tz-voice-chat';
+import 'tz-voice-chat/style.css';
+
+export default () => <VoiceAssistant />;   // props: apiBase='/api', title, showInfo, systemPrompt, className
+```
+
+`VoiceAssistant` (built on the `useVoiceAssistant` hook) renders the status header, an info card (STT / TTS / chat model / memory), the mic button, a typed-message box, and a transcript with per-message timings (`transcribe`, `think`, `tts`). Esc stops listening. It uses the server chat proxy when the server has an API key, otherwise an in-browser SmolLM2 model.
+
+**Server** (`express` and, for `TTS_PROVIDER=server-kokoro`, `kokoro-js` are peer dependencies)
+
+```js
+import express from 'express';
+import { createVoiceAssistantRouter } from 'tz-voice-chat/server';
+
+const app = express();
+const { router, ready } = createVoiceAssistantRouter();   // options default to env vars
+app.use('/api', router);                                  // /config /stats /chat /tts /models/*
+ready().then(() => app.listen(3000));
+```
+
+Environment variables: `OPENAI_PROVIDER`, `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, `HUGGINGFACE_API_KEY`, `TTS_PROVIDER`, `KOKORO_VOICE`, `KOKORO_DTYPE`, `KOKORO_DEVICE`, `KOKORO_SPEED`, `KOKORO_BROWSER_DEVICE`, `OPENAI_API_KEY`, `OPENAI_TTS_MODEL`, `OPENAI_TTS_VOICE`, `WHISPER_MODEL`, `WHISPER_DTYPE`, `WHISPER_DEVICE`, `WEBSPEECH_VOICE`, `WEBSPEECH_RATE`, `WEBSPEECH_PITCH`. Any of them can be overridden with the matching camelCase option.

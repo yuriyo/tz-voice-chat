@@ -1,0 +1,186 @@
+import { useEffect, useRef, useState } from 'react';
+import './VoiceAssistant.scss';
+import { AIAssistantButton } from './AIAssistantButton.jsx';
+import { useVoiceAssistant } from './useVoiceAssistant.js';
+
+// Mirrors the library's fallback: q4/q8 are unsupported on WebGPU, so fp32 is used.
+const effectiveDtype = (device, dtype) =>
+  device === 'webgpu' && (dtype === 'q4' || dtype === 'q8') ? 'fp32' : dtype;
+
+const fmtMs = (ms) => (ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${ms} ms`);
+const fmtMB = (bytes) => `${(bytes / 1048576).toFixed(0)} MB`;
+
+function describeTts(c) {
+  switch (c.ttsProvider) {
+    case 'openai':
+      return `OpenAI · ${c.openaiTtsModel} · ${c.ttsVoice}`;
+    case 'webspeech':
+      return `Web Speech API · rate ${c.ttsSpeechRate} · pitch ${c.ttsSpeechPitch}`;
+    case 'server-kokoro':
+      return `Kokoro (server) · ${c.ttsVoice} · ${c.kokoroDtype}/${c.kokoroDevice}`;
+    default:
+      return `Kokoro (browser) · ${c.ttsVoice} · ${effectiveDtype(c.kokoroBrowserDevice, c.kokoroDtype)}/${c.kokoroBrowserDevice}`;
+  }
+}
+
+const titleCase = (s) => s.replace(/\b\w/g, (c) => c.toUpperCase());
+
+/**
+ * VoiceAssistant — complete voice-chat UI: header with live status, info card
+ * (STT / TTS / chat model / memory), mic button with device picker, typed-message
+ * input, transcript with per-message timings, and error display.
+ *
+ * Needs the `tz-voice-chat/server` router mounted at `apiBase`.
+ *
+ * Props:
+ *   apiBase      — where the server router is mounted. Default '/api'.
+ *   title        — header text. Default 'Voice Assistant'.
+ *   showInfo     — show the info card. Default true.
+ *   systemPrompt — forwarded to TZVoiceChat.
+ *   className    — extra class on the root element.
+ */
+export function VoiceAssistant({
+  apiBase = '/api',
+  title = 'Voice Assistant',
+  showInfo = true,
+  systemPrompt,
+  className = '',
+} = {}) {
+  const { chat, info, config, memory, llmProgress, note, loading } = useVoiceAssistant({ apiBase, systemPrompt });
+  const {
+    status, progress, error,
+    transcript, streamingMessage,
+    micEnabled, startListening, stopListening,
+    submitText,
+    liveAnalyser, devices, selectedMicId, setSelectedMicId,
+  } = chat;
+
+  const [manualInput, setManualInput] = useState('');
+  const transcriptEndRef = useRef(null);
+
+  useEffect(() => {
+    transcriptEndRef.current?.scrollIntoView({ behavior: streamingMessage !== null ? 'auto' : 'smooth' });
+  }, [transcript, streamingMessage]);
+
+  const infoRows = info && config.whisperDevice && [
+    ['STT', `Whisper · ${(config.whisperModel || info.whisperModel).split('/').pop()} · ${effectiveDtype(config.whisperDevice, config.whisperDtype)}/${config.whisperDevice}`],
+    ['TTS', describeTts({ ...info, ...config })],
+    ['Chat', info.hasApiKey ? `${info.chatProvider} · ${info.chatModel}` : 'SmolLM2-360M-Instruct (in-browser)'],
+    ['Memory', [
+      memory.browser != null ? `browser heap ${fmtMB(memory.browser)}` : 'browser heap n/a',
+      memory.server != null ? `server ${fmtMB(memory.server)}` : null,
+    ].filter(Boolean).join(' · ')],
+  ];
+
+  return (
+    <div className={`tz-va ${className}`.trim()}>
+      <section className="tz-va__card tz-va__header">
+        <h1>{title}</h1>
+        <span className={`tz-va__chip tz-va__chip--${status}`}>{titleCase(status)}</span>
+      </section>
+
+      {showInfo && infoRows && (
+        <section className="tz-va__card tz-va__info">
+          {infoRows.map(([label, value]) => (
+            <div key={label} className="tz-va__info-row">
+              <span className="tz-va__info-label">{label}</span>
+              <span className="tz-va__info-value">{value}</span>
+            </div>
+          ))}
+        </section>
+      )}
+
+      <section className="tz-va__card">
+        {loading && (
+          <div className="tz-va__progress">
+            <label>
+              Whisper STT
+              <div className="tz-va__bar"><span style={{ width: `${progress.whisper * 100}%` }} /></div>
+            </label>
+            <label>
+              Kokoro TTS
+              <div className="tz-va__bar"><span style={{ width: `${progress.kokoro * 100}%` }} /></div>
+            </label>
+            {llmProgress > 0 && (
+              <label>
+                Local LLM
+                <div className="tz-va__bar"><span style={{ width: `${llmProgress * 100}%` }} /></div>
+              </label>
+            )}
+          </div>
+        )}
+        <div className="tz-va__button">
+          <AIAssistantButton
+            status={status}
+            active={micEnabled}
+            loading={loading}
+            analyser={liveAnalyser}
+            onToggle={micEnabled ? stopListening : startListening}
+            devices={devices}
+            selectedMicId={selectedMicId}
+            onDeviceChange={setSelectedMicId}
+            inputData={manualInput}
+            sendData={(text) => {
+              setManualInput('');
+              submitText(text);
+            }}
+          />
+        </div>
+        <div className="tz-va__input-row">
+          <input
+            type="text"
+            className="tz-va__input"
+            value={manualInput}
+            onChange={(e) => setManualInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && manualInput.trim()) {
+                setManualInput('');
+                submitText(manualInput);
+              }
+            }}
+            placeholder="Type a message…"
+            disabled={loading}
+          />
+        </div>
+        <p className="tz-va__note">{loading
+          ? progress.kokoro < 1 ? 'Loading Kokoro TTS…'
+          : progress.whisper < 1 ? 'Loading Whisper STT…'
+          : llmProgress > 0 && llmProgress < 1 ? 'Loading local LLM (SmolLM2-360M, ~200 MB)…'
+          : 'Finishing up…'
+          : 'Ready.'
+        }</p>
+        {note && <p className="tz-va__note">{note}</p>}
+      </section>
+
+      <section className="tz-va__card tz-va__transcript">
+        {transcript.map((item) => (
+          <div key={item.id} className={`tz-va__message tz-va__message--${item.role}`}>
+            <small>{item.role === 'user' ? 'You' : 'Assistant'}</small>
+            <p>{item.content}</p>
+            {item.timings && (
+              <div className="tz-va__timings">
+                {item.timings.transcribeMs != null && <span>transcribe {fmtMs(item.timings.transcribeMs)}</span>}
+                {item.timings.thinkMs != null && <span>think {fmtMs(item.timings.thinkMs)}</span>}
+                {item.timings.ttsMs != null && <span>tts {fmtMs(item.timings.ttsMs)}</span>}
+              </div>
+            )}
+          </div>
+        ))}
+        {streamingMessage !== null && (
+          <div className="tz-va__message tz-va__message--assistant tz-va__message--streaming">
+            <small>Assistant</small>
+            <p>{streamingMessage}<span className="tz-va__cursor" /></p>
+          </div>
+        )}
+        <div ref={transcriptEndRef} />
+      </section>
+
+      {error ? (
+        <section className="tz-va__card">
+          <strong>Error:</strong>
+          <p>{error}</p>
+        </section>
+      ) : null}
+    </div>
+  );
+}

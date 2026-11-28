@@ -41,6 +41,7 @@ const DEFAULT_SYSTEM_PROMPT =
  * @param {string}  [options.systemPrompt]      System prompt prepended to every conversation.
  * @param {string}  [options.ttsProvider]       'server-kokoro'|'kokoro'|'openai'|'webspeech'. Default 'server-kokoro'.
  * @param {string}  [options.ttsVoice]          TTS voice name/id. Default 'af_bella'.
+ * @param {number}  [options.ttsSpeed]          Kokoro speech-rate multiplier (browser + server Kokoro). Default 1.
  * @param {string}  [options.ttsServerUrl]      POST endpoint for server TTS. Default '/api/tts'.
  * @param {number}  [options.ttsSpeechRate]     WebSpeech rate. Default 1.
  * @param {number}  [options.ttsSpeechPitch]    WebSpeech pitch. Default 1.
@@ -74,6 +75,7 @@ export function TZVoiceChat({
   systemPrompt = DEFAULT_SYSTEM_PROMPT,
   ttsProvider = 'server-kokoro',
   ttsVoice = 'af_bella',
+  ttsSpeed = 1,
   ttsServerUrl = '/api/tts',
   ttsSpeechRate = 1,
   ttsSpeechPitch = 1,
@@ -158,10 +160,10 @@ export function TZVoiceChat({
             { dtype: kokoroDtype, device: kokoroBrowserDevice, modelProxyUrl },
           );
           if (cancelled) return;
-          ttsQueueRef.current = createTtsQueue(kokoro, { voice: ttsVoice, onPlayStart });
+          ttsQueueRef.current = createTtsQueue(kokoro, { voice: ttsVoice, speed: ttsSpeed, onPlayStart });
         } else {
           // 'server-kokoro' | 'openai' — server handles synthesis, client fetches audio.
-          ttsQueueRef.current = createServerTtsQueue({ voice: ttsVoice, onPlayStart, url: ttsServerUrl });
+          ttsQueueRef.current = createServerTtsQueue({ voice: ttsVoice, speed: ttsSpeed, onPlayStart, url: ttsServerUrl });
           setProgress(p => ({ ...p, kokoro: 1 }));
         }
 

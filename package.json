@@ -20,12 +20,12 @@
     "onnxruntime-node": "1.22.0",
     "onnxruntime-web": "1.22.0",
     "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "react-dom": "^18.3.1",
+    "tz-voice-chat": "file:packages/tz-voice-chat"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.4.0",
     "sass": "^1.99.0",
-    "tz-voice-chat": "^1.0.1",
     "vite": "^5.4.1"
   }
 }

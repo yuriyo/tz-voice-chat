@@ -25,7 +25,7 @@ export default defineConfig({
       alias: [
         {
           find: /^tz-voice-chat\/style\.css$/,
-          replacement: resolve(__dirname, 'packages/tz-voice-chat/src/AIAssistantButton.scss'),
+          replacement: resolve(__dirname, 'packages/tz-voice-chat/src/VoiceAssistant.scss'),
         },
         {
           find: 'tz-voice-chat',

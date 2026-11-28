@@ -1,6 +1,6 @@
 /**
  * createLocalChatStream — returns the same { stream } shape as sendChatRequest()
- * so it can be used as a drop-in via chatRequestFnRef.
+ * so either backend can be plugged into `processInput`.
  *
  * The LLM worker is expected to send:
  *   { type: 'token', text: string }  — one or more tokens

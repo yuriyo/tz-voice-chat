@@ -1,4 +1,6 @@
-export function createTtsQueue(kokoro, { voice = 'af_bella', onPlayStart } = {}) {
+import { trimSilence } from './audioUtils.js';
+
+export function createTtsQueue(kokoro, { voice = 'af_bella', speed = 1, onPlayStart } = {}) {
   const context = new AudioContext();
   const queue = [];
   let playing = false;
@@ -6,14 +8,14 @@ export function createTtsQueue(kokoro, { voice = 'af_bella', onPlayStart } = {})
   let playStartFired = false;
 
   async function decodeAudio(result) {
-    if (result instanceof AudioBuffer) return result;
+    if (result instanceof AudioBuffer) return trimSilence(context, result);
     const raw = result?.audio ?? result;
-    if (raw instanceof ArrayBuffer) return await context.decodeAudioData(raw.slice(0));
+    if (raw instanceof ArrayBuffer) return trimSilence(context, await context.decodeAudioData(raw.slice(0)));
     if (raw instanceof Float32Array) {
       const sampleRate = result?.samplingRate ?? 24000;
       const buffer = context.createBuffer(1, raw.length, sampleRate);
       buffer.copyToChannel(raw, 0);
-      return buffer;
+      return trimSilence(context, buffer);
     }
     throw new Error('Unsupported TTS payload');
   }
@@ -44,7 +46,7 @@ export function createTtsQueue(kokoro, { voice = 'af_bella', onPlayStart } = {})
 
   return {
     enqueue(text) {
-      queue.push(kokoro.generate(text, { voice }).then(decodeAudio));
+      queue.push(kokoro.generate(text, { voice, speed }).then(decodeAudio));
       pumpQueue();
     },
     cancel() {

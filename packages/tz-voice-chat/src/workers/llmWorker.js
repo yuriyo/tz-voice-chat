@@ -6,7 +6,7 @@ let generator = null;
 let HFTextStreamer = null;
 
 self.onmessage = async (event) => {
-  const { type, messages } = event.data;
+  const { type, messages, modelProxyUrl } = event.data;
 
   if (type === 'init') {
     try {
@@ -14,7 +14,7 @@ self.onmessage = async (event) => {
         /* @vite-ignore */ '/vendor/transformers/transformers.min.js'
       );
       // Route all model downloads through our own server proxy.
-      env.remoteHost = '/api/models/';
+      env.remoteHost = modelProxyUrl || '/api/models/';
       if (env?.backends?.onnx?.wasm) env.backends.onnx.wasm.wasmPaths = '/vendor/transformers/';
       HFTextStreamer = TextStreamer;
       generator = await pipeline(
