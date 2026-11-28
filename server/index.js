@@ -32,6 +32,9 @@ const WEBSPEECH_PITCH = parseFloat(process.env.WEBSPEECH_PITCH ?? '1');
 app.get('/api/config', (req, res) => {
   res.json({
     hasApiKey: Boolean(OPENROUTER_API_KEY) || Boolean(HUGGINGFACE_API_KEY),
+    chatProvider: PROVIDER,
+    chatModel: PROVIDER === 'huggingface' ? 'gpt2' : (process.env.OPENROUTER_MODEL || 'gpt-4o-mini'),
+    kokoroDevice: KOKORO_DEVICE,
     kokoroDtype: KOKORO_DTYPE,
     kokoroBrowserDevice: KOKORO_BROWSER_DEVICE,
     whisperModel: WHISPER_MODEL,
@@ -45,6 +48,12 @@ app.get('/api/config', (req, res) => {
     webSpeechRate: WEBSPEECH_RATE,
     webSpeechPitch: WEBSPEECH_PITCH,
   });
+});
+
+// Server process memory, shown in the UI info card.
+app.get('/api/stats', (req, res) => {
+  const { rss, heapUsed } = process.memoryUsage();
+  res.json({ rss, heapUsed });
 });
 
 app.post('/api/chat', async (req, res) => {

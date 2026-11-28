@@ -4,12 +4,35 @@ import 'tz-voice-chat/style.css';
 import { sendChatRequest } from './api/openaiClient.js';
 import { createLocalChatStream } from './api/localClient.js';
 
+// Mirrors the library's fallback: q4/q8 are unsupported on WebGPU, so fp32 is used.
+const effectiveDtype = (device, dtype) =>
+  device === 'webgpu' && (dtype === 'q4' || dtype === 'q8') ? 'fp32' : dtype;
+
+const fmtMs = (ms) => (ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${ms} ms`);
+
+const fmtMB = (bytes) => `${(bytes / 1048576).toFixed(0)} MB`;
+
+function describeTts(c) {
+  switch (c.ttsProvider) {
+    case 'openai':
+      return `OpenAI · ${c.openaiTtsModel} · ${c.ttsVoice}`;
+    case 'webspeech':
+      return `Web Speech API · rate ${c.ttsSpeechRate} · pitch ${c.ttsSpeechPitch}`;
+    case 'server-kokoro':
+      return `Kokoro (server) · ${c.ttsVoice} · ${c.kokoroDtype}/${c.kokoroDevice}`;
+    default:
+      return `Kokoro (browser) · ${c.ttsVoice} · ${effectiveDtype(c.kokoroBrowserDevice, c.kokoroDtype)}/${c.kokoroBrowserDevice}`;
+  }
+}
+
 function App() {
   const [appLoading, setAppLoading] = useState(true);
   const [llmProgress, setLlmProgress] = useState(0);
   const [apiKeyNote, setApiKeyNote] = useState('');
   const [voiceChatConfig, setVoiceChatConfig] = useState({});
   const [manualInput, setManualInput] = useState('');
+  const [info, setInfo] = useState(null);
+  const [memory, setMemory] = useState({});
   const processInputRef = useRef(null);
   const llmWorkerRef = useRef(null);
   const transcriptEndRef = useRef(null);
@@ -24,6 +47,7 @@ function App() {
         const res = await fetch('/api/config');
         const json = await res.json();
         hasApiKey = json.hasApiKey;
+        setInfo(json);
         config = {
           ttsProvider:         json.ttsProvider         || 'server-kokoro',
           ttsVoice:            json.ttsProvider === 'openai' ? (json.openaiTtsVoice || 'alloy') : (json.kokoroVoice || 'af_bella'),
@@ -97,6 +121,42 @@ function App() {
 
   const combinedLoading = loading || appLoading;
 
+  // Poll memory: browser JS heap (Chromium only; excludes WASM/GPU buffers) and server RSS.
+  useEffect(() => {
+    let stop = false;
+    async function poll() {
+      const next = {};
+      if (performance.memory) next.browser = performance.memory.usedJSHeapSize;
+      try {
+        const r = await fetch('/api/stats');
+        if (r.ok) next.server = (await r.json()).rss;
+      } catch (_) {}
+      if (!stop) setMemory(next);
+    }
+    poll();
+    const id = setInterval(poll, 3000);
+    return () => { stop = true; clearInterval(id); };
+  }, []);
+
+  // Esc stops listening (closes the mic, cancels any in-progress response).
+  useEffect(() => {
+    if (!micEnabled) return;
+    const onKeyDown = (e) => { if (e.key === 'Escape') stopListening(); };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [micEnabled, stopListening]);
+
+  const whisperDevice = voiceChatConfig.whisperDevice;
+  const infoRows = info && [
+    ['STT', `Whisper · ${(voiceChatConfig.whisperModel || info.whisperModel).split('/').pop()} · ${effectiveDtype(whisperDevice, voiceChatConfig.whisperDtype)}/${whisperDevice}`],
+    ['TTS', describeTts({ ...info, ...voiceChatConfig })],
+    ['Chat', info.hasApiKey ? `${info.chatProvider} · ${info.chatModel}` : 'SmolLM2-360M-Instruct (in-browser)'],
+    ['Memory', [
+      memory.browser != null ? `browser heap ${fmtMB(memory.browser)}` : 'browser heap n/a',
+      memory.server != null ? `server ${fmtMB(memory.server)}` : null,
+    ].filter(Boolean).join(' · ')],
+  ];
+
   useEffect(() => {
     transcriptEndRef.current?.scrollIntoView({ behavior: streamingMessage !== null ? 'auto' : 'smooth' });
   }, [transcript, streamingMessage]);
@@ -107,6 +167,17 @@ function App() {
         <h1>Voice Assistant</h1>
         <span className={`state-chip ${status}`}>{status.replace(/\b\w/g, (c) => c.toUpperCase())}</span>
       </section>
+
+      {infoRows && voiceChatConfig.whisperDevice && (
+        <section className="card info-card">
+          {infoRows.map(([label, value]) => (
+            <div key={label} className="info-row">
+              <span className="info-label">{label}</span>
+              <span className="info-value">{value}</span>
+            </div>
+          ))}
+        </section>
+      )}
 
       <section className="card">
         {combinedLoading && (
@@ -175,6 +246,13 @@ function App() {
           <div key={index} className={`message ${item.role}`}>
             <small>{item.role === 'user' ? 'You' : 'Assistant'}</small>
             <p>{item.content}</p>
+            {item.timings && (
+              <div className="timings">
+                {item.timings.transcribeMs != null && <span>transcribe {fmtMs(item.timings.transcribeMs)}</span>}
+                {item.timings.thinkMs != null && <span>think {fmtMs(item.timings.thinkMs)}</span>}
+                {item.timings.ttsMs != null && <span>tts {fmtMs(item.timings.ttsMs)}</span>}
+              </div>
+            )}
           </div>
         ))}
         {streamingMessage !== null && (

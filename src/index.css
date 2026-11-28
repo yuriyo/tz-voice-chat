@@ -436,3 +436,38 @@ button:disabled {
   transform-origin: center;
   animation: speaking-bar 0.55s ease-in-out infinite;
 }
+
+.info-card {
+  display: grid;
+  gap: 4px;
+  font-size: 0.85rem;
+}
+
+.info-row {
+  display: flex;
+  gap: 12px;
+}
+
+.info-label {
+  flex: 0 0 56px;
+  color: #94a3b8;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-size: 0.72rem;
+  padding-top: 2px;
+}
+
+.info-value {
+  color: #e2e8f0;
+  overflow-wrap: anywhere;
+}
+
+.timings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 4px;
+  font-size: 0.72rem;
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
+}

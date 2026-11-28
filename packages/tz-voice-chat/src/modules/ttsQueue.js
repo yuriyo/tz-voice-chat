@@ -49,6 +49,7 @@ export function createTtsQueue(kokoro, { voice = 'af_bella', onPlayStart } = {})
     },
     cancel() {
       queue.length = 0;
+      playStartFired = false;
       if (currentSource) { try { currentSource.stop(); } catch (_) {} currentSource = null; }
     },
     async finished() {

@@ -56,7 +56,7 @@ const DEFAULT_SYSTEM_PROMPT =
  *   loading: boolean,
  *   progress: {whisper:number, kokoro:number},
  *   error: string|null,
- *   transcript: Array<{role:string,content:string,time:string}>,
+ *   transcript: Array<{id:number,role:string,content:string,time:string,timings?:{transcribeMs?:number,thinkMs?:number,ttsMs?:number}}>,
  *   streamingMessage: string|null,
  *   micEnabled: boolean,
  *   startListening: () => Promise<void>,
@@ -107,6 +107,10 @@ export function TZVoiceChat({
   const micStreamRef = useRef(null);
   const conversationRef = useRef([{ role: 'system', content: systemPrompt }]);
   const processInputRef = useRef(processInput);
+  // Timing bookkeeping (ms, via performance.now()).
+  const transcribeStartRef = useRef(0);
+  const ttsTimingRef = useRef({ id: null, enqueuedAt: null, ttsMs: null });
+  const nextIdRef = useRef(1);
 
   // Keep mutable refs in sync with latest values / callbacks.
   useEffect(() => { statusRef.current = status; }, [status]);
@@ -134,6 +138,12 @@ export function TZVoiceChat({
     async function init() {
       try {
         const onPlayStart = () => {
+          // Time from first sentence handed to TTS until audio actually starts playing.
+          const t = ttsTimingRef.current;
+          if (t.enqueuedAt != null && t.ttsMs == null) {
+            t.ttsMs = Math.round(performance.now() - t.enqueuedAt);
+            if (t.id != null) updateTranscript(t.id, { timings: { ttsMs: t.ttsMs } });
+          }
           if (ttsProvider === 'webspeech') vadRef.current?.pause();
         };
 
@@ -164,7 +174,9 @@ export function TZVoiceChat({
         );
         whisperWorkerRef.current.onmessage = (e) => {
           if (e.data.type === 'transcript') {
-            onTranscript(e.data.text);
+            onTranscript(e.data.text, {
+              transcribeMs: Math.round(performance.now() - transcribeStartRef.current),
+            });
           } else if (e.data.type === 'progress') {
             setProgress(p => ({ ...p, whisper: e.data.progress }));
           } else if (e.data.type === 'ready') {
@@ -204,17 +216,24 @@ export function TZVoiceChat({
   }, [ttsProvider, whisperModel, whisperDtype, whisperDevice, kokoroDtype, kokoroBrowserDevice]);
 
   // ── Internal helpers ─────────────────────────────────────────────────────
-  function appendTranscript(role, content) {
-    setTranscript(prev => [...prev, { role, content, time: new Date().toISOString() }]);
+  function appendTranscript(role, content, timings) {
+    const id = nextIdRef.current++;
+    setTranscript(prev => [...prev, { id, role, content, timings, time: new Date().toISOString() }]);
+    return id;
   }
 
-  async function onTranscript(text) {
+  // Merge timings into an existing transcript entry (used for TTS latency, known after the message is added).
+  function updateTranscript(id, { timings }) {
+    setTranscript(prev => prev.map(m => (m.id === id ? { ...m, timings: { ...m.timings, ...timings } } : m)));
+  }
+
+  async function onTranscript(text, { transcribeMs } = {}) {
     if (!text?.trim()) {
       setStatus(micEnabledRef.current ? STATES.LISTENING : STATES.IDLE);
       return;
     }
     setStatus(STATES.THINKING);
-    appendTranscript('user', text);
+    appendTranscript('user', text, transcribeMs != null ? { transcribeMs } : undefined);
     const history = [...conversationRef.current, { role: 'user', content: text }];
     conversationRef.current = history;
     await streamResponse(text, history);
@@ -231,25 +250,38 @@ export function TZVoiceChat({
       const chunker = createSentenceChunker();
       let fullResponse = '';
       let ttsStarted = false;
+      let thinkMs = null;
+      const startedAt = performance.now();
+      const ttsTiming = { id: null, enqueuedAt: null, ttsMs: null };
+      ttsTimingRef.current = ttsTiming;
+      const enqueue = (sentence) => {
+        if (ttsTiming.enqueuedAt == null) ttsTiming.enqueuedAt = performance.now();
+        ttsQueueRef.current?.enqueue(sentence);
+      };
       setStreamingMessage('');
 
       for await (const delta of processInputRef.current(userText, history, abortControllerRef.current.signal)) {
+        // "Think" time = request start until the first token arrives.
+        if (thinkMs == null) thinkMs = Math.round(performance.now() - startedAt);
         fullResponse += delta;
         setStreamingMessage(fullResponse);
         const sentences = chunker.write(delta);
         sentences.forEach(s => {
           if (!ttsStarted) { ttsStarted = true; setStatus(STATES.SPEAKING); }
-          ttsQueueRef.current?.enqueue(s);
+          enqueue(s);
         });
       }
 
       const remainder = chunker.flush();
       if (remainder) {
         if (!ttsStarted) setStatus(STATES.SPEAKING);
-        ttsQueueRef.current?.enqueue(remainder);
+        enqueue(remainder);
       }
 
-      appendTranscript('assistant', fullResponse);
+      ttsTiming.id = appendTranscript('assistant', fullResponse, {
+        thinkMs,
+        ...(ttsTiming.ttsMs != null ? { ttsMs: ttsTiming.ttsMs } : {}),
+      });
       setStreamingMessage(null);
       conversationRef.current = [...conversationRef.current, { role: 'assistant', content: fullResponse }];
       await ttsQueueRef.current?.finished();
@@ -307,6 +339,7 @@ export function TZVoiceChat({
         onSpeechEnd: (audio) => {
           if (ttsProvider === 'webspeech' && statusRef.current === STATES.SPEAKING) return;
           setStatus(STATES.TRANSCRIBING);
+          transcribeStartRef.current = performance.now();
           whisperWorkerRef.current?.postMessage({ type: 'transcribe', audio }, [audio.buffer]);
         },
         onError: (reason) => { setError(reason); setStatus(STATES.IDLE); },
@@ -362,7 +395,7 @@ export function TZVoiceChat({
     progress,
     /** Last error string, or null. Cleared on startListening(). */
     error,
-    /** Completed conversation turns: [{ role, content, time }] */
+    /** Completed conversation turns: [{ id, role, content, time, timings }]. timings (ms): user → transcribeMs; assistant → thinkMs (time to first token), ttsMs (first sentence queued → audio starts). */
     transcript,
     /** Partial assistant response being streamed, or null. */
     streamingMessage,
