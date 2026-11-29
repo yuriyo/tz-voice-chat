@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 A browser voice assistant (mic → VAD → Whisper STT → LLM → TTS) in one repo, split by design so the **package holds all the logic and the app is a minimal demo wrapper**:
 
-- **`packages/tz-voice-chat/`**: the library, published to npm as `tz-voice-chat`. It is also a runnable product: `npx tz-voice-chat` (`bin/tz-voice-chat.js` → `server/run.js`) serves the API router, `/vendor/*` assets (straight from `node_modules`, `server/vendor.js`) and a prebuilt client page (`dist-app/`, built from `app/`). Client: `VoiceAssistant` (full UI incl. Settings page), `SettingsPanel`, `useVoiceAssistant`, `TZVoiceChat` (pipeline hook), `AIAssistantButton`. Server: `tz-voice-chat/server` exports `createVoiceAssistantRouter()`.
+- **`packages/tz-voice-chat/`**: the library, published to npm as `tz-voice-chat`. It is also a runnable product: `npx tz-voice-chat` (`bin/tz-voice-chat.js` → `server/run.js`) serves the API router, `/vendor/*` assets (bundled in the package's `vendor/`, `server/vendor.js`) and a prebuilt client page (`dist-app/`, built from `app/`). Client: `VoiceAssistant` (full UI incl. Settings page), `SettingsPanel`, `useVoiceAssistant`, `TZVoiceChat` (pipeline hook), `AIAssistantButton`. Server: `tz-voice-chat/server` exports `createVoiceAssistantRouter()` and `createVendorRouter()`.
 - **Root app** (`src/App.jsx`, `server/index.js`): renders `<VoiceAssistant />` and mounts the router at `/api`, then serves `dist/`. New features belong in the package, not here.
 
 No test or lint tooling is configured.
@@ -38,6 +38,8 @@ The demo app is configured via `.env` (see `.env.example`) as initial values —
 **Batteries-included layer**: `useVoiceAssistant` fetches `<apiBase>/config`, maps it to TZVoiceChat options, and picks the LLM backend: server proxy (`api/serverChat.js` → `<apiBase>/chat`) if the server has an API key, otherwise an in-browser SmolLM2 (`api/localChat.js` + `workers/llmWorker.js`). `VoiceAssistant` renders the UI around it; styles are in `VoiceAssistant.scss`, namespaced `.tz-va`.
 
 **Server** (`packages/tz-voice-chat/server/`): `index.js` is the router; `tts.js` runs Kokoro in Node via kokoro-js (`/tts` with `server-kokoro`).
+
+**Install footprint (important):** the published package has ONE runtime dependency (`express`). The browser runtime files (onnxruntime-web, VAD, transformers.js bundle, browser Kokoro) are copied into `packages/tz-voice-chat/vendor/` at build time by `scripts/bundle-vendor.mjs` from devDependencies, so consumers never install `@huggingface/transformers`/`kokoro-js`. This is deliberate: their `onnxruntime-node@1.21.0` install script downloads binaries from GitHub Releases, which broke Linux x64 installs when Microsoft made the `microsoft/onnxruntime` repo private (Nov 2026). `transformers` 4.x was tried and is NOT a drop-in (Whisper pipeline fails; see branch `experiment/transformers-4`). Server-side Kokoro (`kokoro-js`) is an optional peer, imported lazily in `server/tts.js`. The `install-smoke` CI job guards all this.
 
 **Vendored runtime assets**: the client never loads from a CDN. `scripts/copy-vendor.mjs` copies onnxruntime-web, VAD, transformers, and kokoro bundles from `node_modules` to `public/vendor/`, and code loads them via `/vendor/...` dynamic imports. Both Vite configs mark `/vendor/*` as external (including the separate `worker.rollupOptions` pass) — keep this when touching them.
 

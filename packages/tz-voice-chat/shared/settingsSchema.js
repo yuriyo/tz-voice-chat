@@ -103,7 +103,7 @@ export const SETTINGS_SCHEMA = [
         key: 'ttsProvider', label: 'Provider', type: 'select', env: 'TTS_PROVIDER', default: 'kokoro',
         options: [
           ['kokoro', 'Kokoro in the browser', LOCAL],
-          ['server-kokoro', 'Kokoro on the server', LOCAL],
+          ['server-kokoro', 'Kokoro on the server (needs: npm install kokoro-js)', LOCAL],
           ['webspeech', 'Browser Web Speech API (built-in voices)', LOCAL],
           ['openai', 'OpenAI TTS', CLOUD],
           ['elevenlabs', 'ElevenLabs', CLOUD],

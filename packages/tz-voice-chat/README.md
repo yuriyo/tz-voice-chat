@@ -33,7 +33,7 @@ Microphone → VAD → speech-to-text → your chat logic (or an LLM) → text-t
 npx tz-voice-chat            # then open http://127.0.0.1:3000
 ```
 
-Requires Node 18+ and a modern browser. Defaults work without any keys: Whisper `small.en` for speech-to-text, Kokoro (`af_bella`) for text-to-speech — both on WebGPU — and the in-browser SmolLM2 model for chat. The first load downloads the models (hundreds of MB).
+Requires Node 18+ and a modern browser. The install is light: one runtime dependency (`express`), no native code and no install scripts. Defaults work without any keys: Whisper `small.en` for speech-to-text, Kokoro (`af_bella`) for text-to-speech — both on WebGPU — and the in-browser SmolLM2 model for chat. The first load downloads the models (hundreds of MB).
 
 Open the **Settings** page (gear icon) to choose a better chat model (OpenAI, Claude, Ollama…), cloud speech, voices and so on. Changes are saved and applied immediately — no restart. If something required is missing (say an API key for the provider you picked), a notice tells you what.
 
@@ -98,7 +98,7 @@ The browser can do speech recognition, speech synthesis and even a small LLM by 
 | **CORS and browser limits** | Calls to provider APIs are made server-to-server, so they work regardless of what the vendor allows from a web page. This is also how a local model (Ollama, LM Studio) on the server's network becomes reachable. |
 | **One streaming format** | Anthropic streams differently from OpenAI. The server converts every chat provider to the same OpenAI-style event stream, so the client has a single parser. |
 | **Model files** | `GET /models/*` proxies Hugging Face downloads through your origin (cacheable, mirrorable, works behind a firewall). The browser never talks to huggingface.co directly. |
-| **Runtime assets** | ONNX Runtime WASM files, the VAD model and the transformers/Kokoro bundles are loaded **by URL** at runtime, and must be same-origin. `createVendorRouter()` serves them straight from `node_modules` at `/vendor/*`. |
+| **Runtime assets** | ONNX Runtime WASM files, the VAD model and the transformers/Kokoro bundles are loaded **by URL** at runtime, and must be same-origin. They ship inside the package (`vendor/`, about 62 MB — a ~16 MB download), and `createVendorRouter()` serves them at `/vendor/*`. Nothing is fetched from a CDN, and nothing native is installed. |
 | **Server-side speech** | `server-kokoro` runs Kokoro in Node, so browsers without WebGPU still get good TTS. OpenAI/ElevenLabs STT and TTS are proxied here too. |
 | **Persistent settings** | The Settings page saves to a file; the server applies changes live (and reloads server-side Kokoro when its parameters change). |
 
@@ -569,7 +569,7 @@ The Settings page. `onSaved` receives the saved result (call `reload()` there); 
 | Export | Description |
 |---|---|
 | `createVoiceAssistantRouter({ settingsFile?, defaults? })` | Returns `{ router, ready, settings }`. `defaults` are initial setting values (the saved file still wins). `await ready()` pre-loads server Kokoro if selected. |
-| `createVendorRouter()` | Express router for `/vendor/*` runtime assets |
+| `createVendorRouter()` | Express router for `/vendor/*` runtime assets (bundled in the package) |
 | `loadKokoro()` / `generateWav(text, voice, speed)` | Server-side Kokoro |
 
 #### HTTP endpoints (relative to where you mount the router)
@@ -654,7 +654,7 @@ Every setting can be set as an environment variable (initial value) or on the Se
 | **OpenAI-compatible server unreachable** | The *tz-voice-chat server* makes the request, so the URL must be reachable from there. Inside Docker, use `host.docker.internal` instead of `localhost`. |
 | **`app.get('*')` throws in your own server** | You are on Express 5, which dropped bare `*` routes. Use a final `app.use(...)` fallback as in [step 2](#2-the-server--serverjs). The package's own router works with either version. |
 | **Vite dev: "Model load failed"** | Add `optimizeDeps: { exclude: ['tz-voice-chat'] }` ([step 4](#4-vite--viteconfigjs)). In dev, a package linked with a symlink from outside the project root is also blocked by Vite — install a real copy (`npm pack` + install the tarball) to test. |
-| **`npm install` fails in `onnxruntime-node` on Linux** | Its install script tries to fetch CUDA binaries. If you hit this, install with `ONNXRUNTIME_NODE_INSTALL_CUDA=skip npm install`, or `--ignore-scripts` if you don't need server-side Kokoro. |
+| **`ttsProvider: 'server-kokoro'` says it needs `kokoro-js`** | Server-side Kokoro is an optional extra, so installing tz-voice-chat stays light and free of native code: run `npm install kokoro-js`. Its dependency `onnxruntime-node` downloads binaries at install time; on Linux x64 use `ONNXRUNTIME_NODE_INSTALL_CUDA=skip npm install kokoro-js` (CPU inference is unaffected). Or use Kokoro in the browser, OpenAI, ElevenLabs or Web Speech. |
 | **Settings file is lost in Docker** | It lives in the container's home directory. Mount a volume at `~/.tz-voice-chat`, or pass `settingsFile`. |
 | **Port already in use** | `--port` (CLI) or `PORT` (your server). |
 

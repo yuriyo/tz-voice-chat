@@ -332,7 +332,9 @@ export function createVoiceAssistantRouter({ settingsFile, defaults = {} } = {})
 
   // Load server-side Kokoro eagerly so the first TTS request has no cold start.
   async function ready() {
-    if (settings.get().ttsProvider === 'server-kokoro') await loadKokoro();
+    if (settings.get().ttsProvider === 'server-kokoro') {
+      try { await loadKokoro(); } catch (err) { console.warn('[tz-voice-chat]', err.message); }
+    }
   }
 
   return { router, ready, settings };

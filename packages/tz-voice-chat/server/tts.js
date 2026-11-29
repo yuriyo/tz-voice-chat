@@ -10,7 +10,6 @@
  *   stays Kokoro-only and the server routes to whichever backend it needs.
  */
 
-import { KokoroTTS } from 'kokoro-js';
 
 let DTYPE         = process.env.KOKORO_DTYPE  || 'q8';
 let DEVICE        = process.env.KOKORO_DEVICE || 'cpu';   // Node onnxruntime: cpu
@@ -25,6 +24,24 @@ export function configureKokoro({ dtype, device, voice } = {}) {
 
 let _model       = null;
 let _loadPromise = null;
+
+/**
+ * kokoro-js is an OPTIONAL extra, needed only for server-side Kokoro. It is not installed with
+ * tz-voice-chat because its dependency chain (onnxruntime-node) runs an install script that downloads
+ * binaries at install time. Install it yourself if you want this provider.
+ */
+async function importKokoro() {
+  try {
+    return await import('kokoro-js');
+  } catch (err) {
+    if (err.code === 'ERR_MODULE_NOT_FOUND' || /Cannot find (package|module)/.test(err.message)) {
+      throw new Error('Server-side Kokoro needs the optional "kokoro-js" package: run "npm install kokoro-js" ' +
+        '(on Linux x64 use "ONNXRUNTIME_NODE_INSTALL_CUDA=skip npm install kokoro-js"). ' +
+        'Or pick Kokoro in the browser, OpenAI, ElevenLabs or Web Speech in Settings.');
+    }
+    throw err;
+  }
+}
 
 /** Drop the loaded model so the next load picks up new dtype/device settings. */
 export function resetKokoro() {
@@ -44,10 +61,10 @@ export function loadKokoro() {
 
   console.log(`[Kokoro] Loading model (dtype=${DTYPE}) …`);
 
-  _loadPromise = KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-ONNX', {
+  _loadPromise = importKokoro().then(({ KokoroTTS }) => KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-ONNX', {
     dtype:  DTYPE,
     device: DEVICE,
-  }).then(model => {
+  })).then(model => {
     _model       = model;
     _loadPromise = null;
     console.log('[Kokoro] Model ready.');

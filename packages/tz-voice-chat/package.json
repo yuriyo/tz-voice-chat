@@ -16,13 +16,14 @@
   "files": [
     "dist",
     "dist-app",
+    "vendor",
     "server",
     "shared",
     "bin",
     "README.md"
   ],
   "scripts": {
-    "build": "vite build && vite build --config vite.app.config.js",
+    "build": "node scripts/bundle-vendor.mjs && vite build && vite build --config vite.app.config.js",
     "start": "node bin/tz-voice-chat.js",
     "prepublishOnly": "npm run build"
   },
@@ -55,19 +56,27 @@
   },
   "peerDependencies": {
     "react": ">=18",
-    "react-dom": ">=18"
+    "react-dom": ">=18",
+    "kokoro-js": "^1.2.1"
   },
   "bin": {
     "tz-voice-chat": "bin/tz-voice-chat.js"
   },
   "dependencies": {
-    "@huggingface/transformers": "3.5.1",
-    "@ricky0123/vad-web": "0.0.29",
-    "express": "^4.18.2",
-    "kokoro-js": "1.2.1",
-    "onnxruntime-web": "1.22.0"
+    "express": "^4.18.2"
   },
   "engines": {
     "node": ">=18"
+  },
+  "devDependencies": {
+    "@huggingface/transformers": "3.5.1",
+    "@ricky0123/vad-web": "0.0.29",
+    "kokoro-js": "1.2.1",
+    "onnxruntime-web": "1.22.0"
+  },
+  "peerDependenciesMeta": {
+    "kokoro-js": {
+      "optional": true
+    }
   }
 }
