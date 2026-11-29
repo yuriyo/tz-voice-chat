@@ -55,7 +55,7 @@ jobs:
         run: |
           npx tz-voice-chat --port 3111 &
           for i in $(seq 1 20); do curl -sf localhost:3111/api/config >/dev/null && break; sleep 1; done
-          curl -sf localhost:3111/api/config | tee /dev/stderr | grep -q '"chatReady":false'
+          curl -sf localhost:3111/api/config | tee /dev/stderr | grep -q '"chatReady":true'   # default chat provider is the in-browser model
           curl -sf localhost:3111/ | grep -q '<div id="root">'
           for f in ort/ort.wasm.min.js vad/bundle.min.js vad/silero_vad_legacy.onnx transformers/transformers.min.js kokoro/kokoro.web.js; do
             curl -sf -o /dev/null "localhost:3111/vendor/$f" || { echo "missing vendor/$f"; exit 1; }
