@@ -3,31 +3,50 @@ import { TZVoiceChat } from './TZVoiceChat.js';
 import { sendChatRequest } from './api/serverChat.js';
 import { createLocalChatStream } from './api/localChat.js';
 
-// ── Crash-loop guard ────────────────────────────────────────────────────────
+// ── Phones, crash-loop guard, breadcrumbs ───────────────────────────────────
 // On phones the browser may kill the tab when loading the models uses too much memory, then reload
 // it — which starts the same load again, forever. We count page starts that never finished loading;
-// after SAFE_MODE_AFTER of them within 10 minutes the heavy local models are switched off.
+// after a few of them (2 on a phone, 3 elsewhere) within 10 minutes the heavy local models are
+// switched off ("safe mode") until the user chooses to retry. A breadcrumb records the stage the page
+// reached, so after a restart we can tell the user WHERE it died (a crash leaves no error to read).
 const BOOT_KEY = 'tz-voice-chat:boot';
-const SAFE_MODE_AFTER = 3;
-function readBoot() { try { return JSON.parse(localStorage.getItem(BOOT_KEY) || 'null'); } catch (_) { return null; } }
-function writeBoot(v) { try { localStorage.setItem(BOOT_KEY, JSON.stringify(v)); } catch (_) {} }
-function registerBoot() {
-  const now = Date.now();
-  const prev = readBoot();
-  // Once in safe mode, stay there until the user chooses "Retry full load".
-  if (prev?.safe) { writeBoot({ ...prev, at: now, done: false }); return SAFE_MODE_AFTER; }
-  const attempts = prev && !prev.done && now - prev.at < 10 * 60 * 1000 ? prev.attempts + 1 : 1;
-  writeBoot({ attempts, at: now, done: false });
-  return attempts;
-}
-// Phones load the models one after another (lower peak memory). `?stagedLoad=1` forces this on any device
-// (handy for testing); `?stagedLoad=0` turns it off.
-const stagedLoading = () => {
+const STAGE_KEY = 'tz-voice-chat:stage';
+const ALLOW_LOCAL_KEY = 'tz-voice-chat:allowLocalLlm';
+const store = {
+  get(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (_) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} },
+};
+const stage = (s) => store.set(STAGE_KEY, { s, at: Date.now() });
+
+/** Phone-class device. `?phone=1` / `?phone=0` overrides it (handy for testing on a desktop). */
+const isPhone = () => {
   if (typeof navigator === 'undefined') return false;
-  const forced = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('stagedLoad') : null;
+  const forced = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('phone') : null;
   if (forced === '1') return true;
   if (forced === '0') return false;
   return /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+};
+const safeAfter = () => (isPhone() ? 2 : 3);
+
+function registerBoot() {
+  const now = Date.now();
+  const prev = store.get(BOOT_KEY);
+  const unfinished = prev && !prev.done && now - prev.at < 10 * 60 * 1000;
+  const lastStage = unfinished ? store.get(STAGE_KEY)?.s ?? null : null;
+  const attempts = unfinished ? prev.attempts + 1 : 1;
+  // Once in safe mode, stay there until the user chooses "Retry full load".
+  const safe = Boolean(prev?.safe) || attempts >= safeAfter();
+  store.set(BOOT_KEY, { attempts: prev?.safe ? prev.attempts : attempts, at: now, done: false, safe });
+  stage('page started');
+  return { attempts, lastStage, safe };
+}
+
+// Models load one after another (lower peak memory) on phones. `?stagedLoad=1|0` overrides.
+const stagedLoading = () => {
+  const forced = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('stagedLoad') : null;
+  if (forced === '1') return true;
+  if (forced === '0') return false;
+  return isPhone();
 };
 
 /**
@@ -69,10 +88,13 @@ export function useVoiceAssistant({ apiBase = '/api', systemPrompt } = {}) {
   const startLlmRef = useRef(null);
   const bootRef = useRef(null);
   if (bootRef.current === null) bootRef.current = registerBoot();
-  const bootAttempts = bootRef.current;
-  const safeMode = bootAttempts >= SAFE_MODE_AFTER;
+  const boot = bootRef.current;
+  const bootAttempts = boot.attempts;
+  const safeMode = boot.safe;
+  const [localLlmBlocked, setLocalLlmBlocked] = useState(false);
 
   const reload = useCallback(() => setVersion(v => v + 1), []);
+  const loadLocalModelAnyway = useCallback(() => { store.set(ALLOW_LOCAL_KEY, true); setVersion(v => v + 1); }, []);
 
   // Fetch server config, then set up the AI backend and TTS/STT config.
   useEffect(() => {
@@ -111,6 +133,7 @@ export function useVoiceAssistant({ apiBase = '/api', systemPrompt } = {}) {
         cfg = { ttsProvider: 'kokoro', ttsServerUrl: `${apiBase}/tts`, modelProxyUrl: `${apiBase}/models/` };
       }
       if (cancelled) return;
+      stage('config loaded');
 
       // Environment checks: these features only exist on secure pages (https:// or localhost).
       const warn = [];
@@ -143,10 +166,32 @@ export function useVoiceAssistant({ apiBase = '/api', systemPrompt } = {}) {
         if (cfg.sttProvider === 'whisper') cfg = { ...cfg, whisperModel: 'onnx-community/whisper-tiny.en', whisperDtype: 'q8', whisperDevice: 'wasm' };
         if (cfg.ttsProvider === 'kokoro') cfg = { ...cfg, ttsProvider: 'webspeech', ttsVoice: '' };
         warn.push(`This page restarted ${bootAttempts} times before it finished loading — usually the device ran out of memory. ` +
+          (boot.lastStage ? `It had reached: ${boot.lastStage}. ` : '') +
           'Heavy models are switched off for now: the smallest speech model and the browser voice are used, and the in-browser chat model is not loaded. ' +
           'Pick a cloud chat provider in Settings, or retry the full load.');
+      } else if (boot.attempts >= 2 && boot.lastStage) {
+        warn.push(`The page restarted before it finished loading (attempt ${boot.attempts}); it had reached: ${boot.lastStage}.`);
+      }
+
+      // Phones: the in-browser chat model (SmolLM2) needs far more memory than most phone browsers allow, so it is
+      // not loaded automatically; the user can opt in.
+      const localBlocked = json?.chatProvider === 'local' && isPhone() && !safeMode && !store.get(ALLOW_LOCAL_KEY);
+      setLocalLlmBlocked(localBlocked);
+      if (localBlocked) {
+        warn.push('The in-browser chat model needs a lot of memory and often makes phone browsers restart the page, so it is not loaded ' +
+          'automatically here. Pick a cloud chat provider in Settings (recommended), or load it anyway.');
       }
       setWarnings(warn);
+
+      if (localBlocked) {
+        processInputRef.current = async function* () {
+          throw new Error('The in-browser chat model is not loaded on phones by default. Choose a cloud chat provider in Settings, or press "Load it anyway".');
+        };
+        setConfig(cfg);
+        setLlmPhase('off');
+        setAppLoading(false);
+        return;
+      }
 
       if (json?.chatProvider === 'local' && safeMode) {
         processInputRef.current = async function* () {
@@ -164,11 +209,18 @@ export function useVoiceAssistant({ apiBase = '/api', systemPrompt } = {}) {
         setNote('Using SmolLM2-360M-Instruct locally in your browser — slow and simple; pick a cloud model in Settings for better answers.');
         const startLlm = () => {
           setLlmPhase('loading');
+          stage('chat model: downloading');
+          let bucket = -1;
           const worker = new Worker(new URL('./workers/llmWorker.js', import.meta.url), { type: 'module' });
           llmWorkerRef.current = worker;
           worker.onmessage = (e) => {
-            if (e.data.type === 'progress') setLlmProgress(e.data.progress ?? 0);
-            else if (e.data.type === 'ready') {
+            if (e.data.type === 'progress') {
+              const p = e.data.progress ?? 0;
+              setLlmProgress(p);
+              if (p >= 0.98) stage('chat model: downloaded, creating the model session (the memory peak)');
+              else if (Math.floor(p * 4) !== bucket) { bucket = Math.floor(p * 4); stage(`chat model: downloading (${bucket * 25}%+)`); }
+            } else if (e.data.type === 'ready') {
+              stage('chat model: ready');
               setLlmProgress(1);
               processInputRef.current = async function* (text, history, signal) {
                 const { stream } = createLocalChatStream(worker, history, signal);
@@ -188,7 +240,7 @@ export function useVoiceAssistant({ apiBase = '/api', systemPrompt } = {}) {
         // waits until the speech models are ready, so both are never being set up at the same time
         // (the peak is what gets a tab killed for using too much memory).
         setConfig(cfg);
-        if (stagedLoading()) { setLlmPhase('waiting'); startLlmRef.current = startLlm; } else startLlm();
+        if (stagedLoading()) { setLlmPhase('waiting'); stage('waiting for the speech models'); startLlmRef.current = startLlm; } else startLlm();
         return;
       }
 
@@ -240,11 +292,14 @@ export function useVoiceAssistant({ apiBase = '/api', systemPrompt } = {}) {
   // Loading finished: this start counts as healthy, so the crash-loop counter resets.
   const loadingAll = chat.loading || appLoading;
   useEffect(() => {
-    if (info && !loadingAll) writeBoot({ attempts: safeMode ? SAFE_MODE_AFTER : 0, at: Date.now(), done: true, safe: safeMode });
-  }, [info, loadingAll, safeMode]);
+    if (info && !loadingAll) {
+      stage('ready');
+      store.set(BOOT_KEY, { attempts: safeMode ? boot.attempts : 0, at: Date.now(), done: true, safe: safeMode });
+    }
+  }, [info, loadingAll, safeMode, boot.attempts]);
 
   const retryFullLoad = useCallback(() => {
-    writeBoot({ attempts: 0, at: Date.now(), done: true, safe: false });
+    store.set(BOOT_KEY, { attempts: 0, at: Date.now(), done: true, safe: false });
     window.location.reload();
   }, []);
 
@@ -285,6 +340,8 @@ export function useVoiceAssistant({ apiBase = '/api', systemPrompt } = {}) {
     missing: info?.missing ?? [],
     warnings,
     llmPhase,
+    localLlmBlocked,
+    loadLocalModelAnyway,
     safeMode,
     retryFullLoad,
     reload,

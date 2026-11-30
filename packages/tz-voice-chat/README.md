@@ -82,6 +82,8 @@ Then open `https://192.168.1.50:4007` on the phone. The phone must trust mkcert'
 
 **Models are cached even without HTTPS.** Browsers provide the Cache API only on secure pages, so on a plain-`http` address the models used to be downloaded again on every page load. They are now kept in IndexedDB instead, in small chunks. (Over HTTPS or on `localhost` the normal browser cache is used.)
 
+**The in-browser chat model is opt-in on phones.** It needs far more memory than most phone browsers allow and is a common cause of the page restarting, so on a phone it is not loaded automatically: the page offers *Load it anyway* and recommends a cloud chat provider. A good phone setup is a cloud model, or a model on your own computer: pick *OpenAI-compatible server* in Settings and point it at Ollama or LM Studio on your computer. The request is made by the tz-voice-chat server, so nothing heavy runs on the phone. If a page restarts while loading, it remembers the stage it had reached and, after two restarts on a phone, switches to a light *safe mode* and tells you where it stopped.
+
 **Tips for phones:** models such as Whisper and Kokoro are hundreds of MB. On a phone it is usually nicer to use cloud speech and chat in Settings (OpenAI or ElevenLabs for speech, any chat provider), or the browser's built-in voice. WebGPU only exists in recent browsers and only over HTTPS; the app falls back when it is missing.
 
 ---

@@ -52,7 +52,7 @@ function VoiceAssistantInner({
   systemPrompt,
   className = '',
 } = {}) {
-  const { chat, info, config, memory, llmProgress, llmPhase, note, loading, missing, warnings, safeMode, retryFullLoad, reload } = useVoiceAssistant({ apiBase, systemPrompt });
+  const { chat, info, config, memory, llmProgress, llmPhase, localLlmBlocked, loadLocalModelAnyway, note, loading, missing, warnings, safeMode, retryFullLoad, reload } = useVoiceAssistant({ apiBase, systemPrompt });
   const [view, setView] = useState('chat');
   const {
     status, progress, error,
@@ -75,7 +75,8 @@ function VoiceAssistantInner({
       : info.sttProvider === 'openai' ? `OpenAI · ${info.openaiSttModel}`
       : `Whisper · ${(config.whisperModel || info.whisperModel).split('/').pop()} · ${effectiveDtype(config.whisperDevice, config.whisperDtype)}/${config.whisperDevice}`],
     ['TTS', describeTts({ ...info, ...config })],
-    ['Chat', info.chatProvider === 'local' && safeMode ? 'in-browser model switched off (safe mode)'
+    ['Chat', info.chatProvider === 'local' && localLlmBlocked ? 'in-browser model not loaded on phones'
+      : info.chatProvider === 'local' && safeMode ? 'in-browser model switched off (safe mode)'
       : info.chatProvider === 'local' ? 'SmolLM2-360M-Instruct (in-browser) — slow and simple'
       : info.chatReady ? `${info.chatProvider} · ${info.chatModel}` : 'not configured'],
     ['Memory', [
@@ -109,6 +110,7 @@ function VoiceAssistantInner({
         <section className="tz-va__card tz-va__notice tz-va__notice--info" role="status">
           <div>{warnings.map((w, i) => <p key={i}>{w}</p>)}</div>
           {safeMode && <button type="button" onClick={retryFullLoad}>Retry full load</button>}
+          {localLlmBlocked && <button type="button" onClick={loadLocalModelAnyway}>Load it anyway</button>}
         </section>
       )}
 

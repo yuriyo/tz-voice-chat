@@ -17,6 +17,8 @@ The microphone and WebGPU exist only on https:// pages and localhost. On plain h
 
 ## Model loading robustness
 
+Phones (`isPhone()`, override `?phone=1|0`): the in-browser LLM is opt-in (localStorage `tz-voice-chat:allowLocalLlm`, "Load it anyway"), models load staged, and safe mode trips after 2 unfinished starts (3 elsewhere). Breadcrumbs in localStorage `tz-voice-chat:stage` record how far a load got (crashes leave no error), shown in the notice after a restart.
+
 Staged loading (phones load the in-browser LLM only after the speech models): the start trigger must NOT watch `chat.loading` alone — when nothing slow loads (plain http, browser voice) it never changes and the LLM never starts (the iPhone "Finishing up…" hang). `useVoiceAssistant` uses an `appliedConfig` effect that runs after the speech pipeline started initialising. Test it on desktop with `?stagedLoad=1` (`?stagedLoad=0` disables it).
 
 When the page has no `navigator.mediaDevices` (plain http), `TZVoiceChat` does not start Whisper at all (`noMic`), and `useVoiceAssistant` sets `sttProvider: 'none'`; the UI shows `STT off`.
