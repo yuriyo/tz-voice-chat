@@ -1,3 +1,6 @@
+import { createProgressAggregator } from '../modules/progress.js';
+import { installModelCache } from '../modules/idbCache.js';
+
 let whisperPipeline = null;
 let processingChain = Promise.resolve();
 
@@ -18,13 +21,13 @@ self.onmessage = async (event) => {
     try {
       const { pipeline, env } = await import(/* @vite-ignore */ '/vendor/transformers/transformers.min.js');
       env.remoteHost = remoteHost;
+      installModelCache(env); // plain-http pages have no Cache API: keep models in IndexedDB instead
       if (env?.backends?.onnx?.wasm) env.backends.onnx.wasm.wasmPaths = '/vendor/transformers/';
       whisperPipeline = await pipeline('automatic-speech-recognition', model, {
         dtype,
         device,
-        progress_callback: ({ status, progress } = {}) => {
-          self.postMessage({ type: 'progress', status, progress: (progress ?? 0) / 100 });
-        },
+        // One smooth, monotonic fraction across all downloaded files (not per-file percentages).
+        progress_callback: createProgressAggregator((progress) => self.postMessage({ type: 'progress', progress })),
       });
       self.postMessage({ type: 'ready' });
     } catch (err) {

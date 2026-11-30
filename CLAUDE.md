@@ -11,6 +11,18 @@ A browser voice assistant (mic → VAD → Whisper STT → LLM → TTS) in one r
 
 No test or lint tooling is configured.
 
+## Secure context
+
+The microphone and WebGPU exist only on https:// pages and localhost. On plain http (e.g. a phone opening `http://<lan-ip>`) `navigator.mediaDevices`/`navigator.gpu` are undefined: the library guards every use, `useVoiceAssistant` reports `warnings` and falls back to CPU Whisper + Web Speech TTS, and `VoiceAssistant` has an error boundary so a render error shows a message, never a blank page. The CLI serves HTTPS with `--cert/--key`.
+
+## Model loading robustness
+
+Staged loading (phones load the in-browser LLM only after the speech models): the start trigger must NOT watch `chat.loading` alone — when nothing slow loads (plain http, browser voice) it never changes and the LLM never starts (the iPhone "Finishing up…" hang). `useVoiceAssistant` uses an `appliedConfig` effect that runs after the speech pipeline started initialising. Test it on desktop with `?stagedLoad=1` (`?stagedLoad=0` disables it).
+
+When the page has no `navigator.mediaDevices` (plain http), `TZVoiceChat` does not start Whisper at all (`noMic`), and `useVoiceAssistant` sets `sttProvider: 'none'`; the UI shows `STT off`.
+
+transformers.js reports progress per file; `modules/progress.js` combines it into one monotonic fraction (weight files only) for all three gauges (Whisper, Kokoro, local LLM). Plain-http pages have no Cache API, so `modules/idbCache.js` provides a chunked IndexedDB `customCache` (installed by the Whisper/LLM workers and the Kokoro loader via `installModelCache`). `useVoiceAssistant` loads the in-browser LLM after the speech models on phones and has a crash-loop guard (localStorage key `tz-voice-chat:boot`): 3 starts that never reached "loaded" within 10 minutes → persistent safe mode until `retryFullLoad()`.
+
 ## Settings model
 
 `packages/tz-voice-chat/shared/settingsSchema.js` is the single source of truth (keys, labels, env var names, defaults, secret flags, `showWhen`, "missing parameter" rules); the server and the Settings form both import it. Effective settings = defaults < env vars < router `defaults` option < saved settings file (`~/.tz-voice-chat/settings.json`, mode 0600, `server/settings.js`). Saving via `PUT /api/settings` applies immediately (server Kokoro reloads when its params change; the client calls `reload()` from `useVoiceAssistant`). Secrets never go to the page (`GET /settings` returns only `secretsSet`); only `GET /settings/export` includes them. Defaults are Whisper small.en fp32/webgpu, browser Kokoro af_bella fp32/webgpu, and the in-browser SmolLM2 chat (provider `local`); if a chosen provider lacks a required value (e.g. an API key) the app still starts and shows a setup notice. Add a setting by adding a field to the schema (plus wiring where it is consumed).

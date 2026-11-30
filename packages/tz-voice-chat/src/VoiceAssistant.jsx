@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Component, useEffect, useRef, useState } from 'react';
 import './VoiceAssistant.scss';
 import { AIAssistantButton } from './AIAssistantButton.jsx';
 import { useVoiceAssistant } from './useVoiceAssistant.js';
@@ -45,14 +45,14 @@ const titleCase = (s) => s.replace(/\b\w/g, (c) => c.toUpperCase());
  *   systemPrompt — forwarded to TZVoiceChat.
  *   className    — extra class on the root element.
  */
-export function VoiceAssistant({
+function VoiceAssistantInner({
   apiBase = '/api',
   title = 'Voice Assistant',
   showInfo = true,
   systemPrompt,
   className = '',
 } = {}) {
-  const { chat, info, config, memory, llmProgress, note, loading, missing, reload } = useVoiceAssistant({ apiBase, systemPrompt });
+  const { chat, info, config, memory, llmProgress, llmPhase, note, loading, missing, warnings, safeMode, retryFullLoad, reload } = useVoiceAssistant({ apiBase, systemPrompt });
   const [view, setView] = useState('chat');
   const {
     status, progress, error,
@@ -70,11 +70,13 @@ export function VoiceAssistant({
   }, [transcript, streamingMessage]);
 
   const infoRows = info && config.whisperDevice && [
-    ['STT', info.sttProvider === 'elevenlabs' ? `ElevenLabs · ${info.elevenlabsSttModel}`
+    ['STT', config.sttProvider === 'none' || !chat.micAvailable ? 'off — no microphone on this page'
+      : info.sttProvider === 'elevenlabs' ? `ElevenLabs · ${info.elevenlabsSttModel}`
       : info.sttProvider === 'openai' ? `OpenAI · ${info.openaiSttModel}`
       : `Whisper · ${(config.whisperModel || info.whisperModel).split('/').pop()} · ${effectiveDtype(config.whisperDevice, config.whisperDtype)}/${config.whisperDevice}`],
     ['TTS', describeTts({ ...info, ...config })],
-    ['Chat', info.chatProvider === 'local' ? 'SmolLM2-360M-Instruct (in-browser) — slow and simple'
+    ['Chat', info.chatProvider === 'local' && safeMode ? 'in-browser model switched off (safe mode)'
+      : info.chatProvider === 'local' ? 'SmolLM2-360M-Instruct (in-browser) — slow and simple'
       : info.chatReady ? `${info.chatProvider} · ${info.chatModel}` : 'not configured'],
     ['Memory', [
       memory.browser != null ? `browser heap ${fmtMB(memory.browser)}` : 'browser heap n/a',
@@ -102,6 +104,13 @@ export function VoiceAssistant({
           </button>
         </span>
       </section>
+
+      {warnings.length > 0 && view !== 'settings' && (
+        <section className="tz-va__card tz-va__notice tz-va__notice--info" role="status">
+          <div>{warnings.map((w, i) => <p key={i}>{w}</p>)}</div>
+          {safeMode && <button type="button" onClick={retryFullLoad}>Retry full load</button>}
+        </section>
+      )}
 
       {missing.length > 0 && view !== 'settings' && (
         <section className="tz-va__card tz-va__notice" role="alert">
@@ -131,7 +140,7 @@ export function VoiceAssistant({
       <section className="tz-va__card">
         {loading && (
           <div className="tz-va__progress">
-            {config.sttProvider !== 'server' && (
+            {config.sttProvider === 'whisper' && chat.micAvailable && (
               <label>
                 Whisper STT
                 <div className="tz-va__bar"><span style={{ width: `${progress.whisper * 100}%` }} /></div>
@@ -141,7 +150,7 @@ export function VoiceAssistant({
               Kokoro TTS
               <div className="tz-va__bar"><span style={{ width: `${progress.kokoro * 100}%` }} /></div>
             </label>
-            {llmProgress > 0 && (
+            {(llmProgress > 0 || llmPhase === 'waiting' || llmPhase === 'loading') && (
               <label>
                 Local LLM
                 <div className="tz-va__bar"><span style={{ width: `${llmProgress * 100}%` }} /></div>
@@ -186,6 +195,8 @@ export function VoiceAssistant({
           ? progress.kokoro < 1 ? 'Loading Kokoro TTS…'
           : progress.whisper < 1 ? 'Loading Whisper STT…'
           : llmProgress > 0 && llmProgress < 1 ? 'Loading local LLM (SmolLM2-360M, ~200 MB)…'
+          : llmPhase === 'waiting' ? 'Speech is ready — starting the in-browser chat model next…'
+          : llmPhase === 'loading' ? 'Starting the in-browser chat model…'
           : 'Finishing up…'
           : 'Ready.'
         }</p>
@@ -224,5 +235,34 @@ export function VoiceAssistant({
       </>
       )}
     </div>
+  );
+}
+
+/** Shows what went wrong instead of a blank page if rendering ever throws. */
+class VoiceAssistantBoundary extends Component {
+  constructor(props) { super(props); this.state = { error: null }; }
+  static getDerivedStateFromError(error) { return { error }; }
+  componentDidCatch(error, info) { console.error('[tz-voice-chat]', error, info?.componentStack); }
+  render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <div className={`tz-va ${this.props.className || ''}`.trim()}>
+        <section className="tz-va__card tz-va__notice" role="alert">
+          <div>
+            <strong>Something went wrong.</strong>{' '}
+            {String(this.state.error?.message || this.state.error)}
+          </div>
+          <button type="button" onClick={() => window.location.reload()}>Reload</button>
+        </section>
+      </div>
+    );
+  }
+}
+
+export function VoiceAssistant(props) {
+  return (
+    <VoiceAssistantBoundary className={props?.className}>
+      <VoiceAssistantInner {...props} />
+    </VoiceAssistantBoundary>
   );
 }

@@ -263,3 +263,10 @@
 .tz-va__spacer { flex: 1; }
 .tz-va__secondary { background: rgba(148, 163, 184, 0.18); color: #e2e8f0; }
 .tz-va__status { margin: 0; font-size: 0.82rem; &--ok { color: #86efac; } &--error { color: #fca5a5; } }
+
+.tz-va__notice--info {
+  background: rgba(59, 130, 246, 0.12);
+  border-color: rgba(59, 130, 246, 0.45);
+  color: #bfdbfe;
+  p { margin: 0; & + p { margin-top: 6px; } }
+}

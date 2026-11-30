@@ -19,11 +19,12 @@ Microphone → VAD → speech-to-text → your chat logic (or an LLM) → text-t
 ## Contents
 
 1. [Quick start](#quick-start)
-2. [Architecture overview](#architecture-overview) — the big picture, **why a server is needed**, one conversation turn, the state machine
-3. [Components](#components) — what each piece does and where it lives
-4. [Build your own chat](#build-your-own-chat) — a complete, tested project, step by step
-5. [Reference](#reference) — hooks, components, server API, settings
-6. [Troubleshooting](#troubleshooting)
+2. [Use it from a phone or another computer](#use-it-from-a-phone-or-another-computer) — the microphone needs HTTPS
+3. [Architecture overview](#architecture-overview) — the big picture, **why a server is needed**, one conversation turn, the state machine
+4. [Components](#components) — what each piece does and where it lives
+5. [Build your own chat](#build-your-own-chat) — a complete, tested project, step by step
+6. [Reference](#reference) — hooks, components, server API, settings
+7. [Troubleshooting](#troubleshooting)
 
 ---
 
@@ -41,12 +42,47 @@ Open the **Settings** page (gear icon) to choose a better chat model (OpenAI, Cl
 -p, --port <n>         Port (default $PORT or 3000)
     --host <addr>      Address to bind (default 127.0.0.1)
     --settings <file>  Settings file (default ~/.tz-voice-chat/settings.json, or $TZ_VOICE_CHAT_SETTINGS)
+    --cert <file> --key <file>   Serve HTTPS (needed for the microphone on other devices — see below)
 ```
 
 - **Export / Import** on the Settings page saves/loads every setting as a JSON file. The export **includes your API keys** — keep it private.
 - The page never receives saved keys: a saved key shows as "Saved" and is replaced only when you type a new one.
 - Environment variables (listed in the [settings reference](#settings-reference)) pre-seed the initial values; whatever you save in Settings wins.
 - The server binds to loopback by default because the Settings endpoints can read and write API keys. Use `--host 0.0.0.0` only on a network you trust.
+
+---
+
+## Use it from a phone or another computer
+
+Browsers only expose the **microphone** (and **WebGPU**) to pages served over **`https://`** or from **`localhost`**. So:
+
+| You open it as… | Page loads | Typed chat | Microphone / WebGPU |
+|---|---|---|---|
+| `http://localhost:4007` on the same computer | ✅ | ✅ | ✅ |
+| `http://192.168.x.x:4007` from a phone or another computer | ✅ (needs `--host 0.0.0.0`) | ✅ | ❌ blocked by the browser |
+| `https://…` with a trusted certificate | ✅ | ✅ | ✅ |
+
+On a plain-`http` address the app still works: it shows a notice, **does not load speech recognition at all** (without a microphone Whisper could never be used, so nothing is downloaded for it), speaks replies with the browser's own voice, and typed chat runs. To talk to it from a phone you need HTTPS. Pick one:
+
+**A. A local certificate (stays on your network).** [mkcert](https://github.com/FiloSottile/mkcert) makes certificates your devices can trust:
+
+```bash
+brew install mkcert                     # macOS; see the mkcert README for other systems
+mkcert -install
+mkcert 192.168.1.50 localhost           # use your computer's LAN IP; writes 192.168.1.50+1.pem and ...-key.pem
+npx tz-voice-chat --host 0.0.0.0 --port 4007 \
+  --cert 192.168.1.50+1.pem --key 192.168.1.50+1-key.pem
+```
+
+Then open `https://192.168.1.50:4007` on the phone. The phone must trust mkcert's root certificate: copy `rootCA.pem` (folder shown by `mkcert -CAROOT`) to it, install the profile, and on iPhone enable it under *Settings → General → About → Certificate Trust Settings* (see the mkcert README).
+
+**B. A private network with HTTPS** such as Tailscale, or a tunnel (Cloudflare Tunnel, ngrok) pointing at `localhost:4007`. Tunnels are reachable from the internet: anyone with the URL could use your chat model and read or change the saved API keys, so protect them with the tunnel's access controls.
+
+**C. For development only:** desktop Chrome has `chrome://flags/#unsafely-treat-insecure-origin-as-secure`. Safari on iPhone has no equivalent.
+
+**Models are cached even without HTTPS.** Browsers provide the Cache API only on secure pages, so on a plain-`http` address the models used to be downloaded again on every page load. They are now kept in IndexedDB instead, in small chunks. (Over HTTPS or on `localhost` the normal browser cache is used.)
+
+**Tips for phones:** models such as Whisper and Kokoro are hundreds of MB. On a phone it is usually nicer to use cloud speech and chat in Settings (OpenAI or ElevenLabs for speech, any chat provider), or the browser's built-in voice. WebGPU only exists in recent browsers and only over HTTPS; the app falls back when it is missing.
 
 ---
 
@@ -517,7 +553,7 @@ The pipeline hook. Returns the state and controls below. Option changes re-initi
 |---|---|---|
 | `processInput` | — (**required**) | `async function*(text, history, signal)` yielding text chunks |
 | `systemPrompt` | short spoken-style prompt | First message of every conversation |
-| `sttProvider` | `'whisper'` | `'whisper'` (in the browser) or `'server'` (POST a WAV to `sttServerUrl`, expects `{ text }`) |
+| `sttProvider` | `'whisper'` | `'whisper'` (in the browser), `'server'` (POST a WAV to `sttServerUrl`, expects `{ text }`) or `'none'`. Speech recognition is never loaded when the page has no microphone API |
 | `sttServerUrl` | `'/api/stt'` | Endpoint for `sttProvider: 'server'` |
 | `whisperModel` | `'onnx-community/whisper-tiny.en'` | Hugging Face model id |
 | `whisperDtype` | `'q8'` | `'q4'` · `'q8'` · `'fp16'` · `'fp32'` (q4/q8 are promoted to fp32 on WebGPU) |
@@ -647,6 +683,9 @@ Every setting can be set as an environment variable (initial value) or on the Se
 
 | Symptom | Cause and fix |
 |---|---|
+| **Blank or black page on a phone / another computer** | The page was opened over plain `http://` on a network address. Older versions crashed there (no `navigator.mediaDevices`); current versions load and explain. For the microphone use HTTPS — see [Use it from a phone](#use-it-from-a-phone-or-another-computer). |
+| **The page restarts and downloads again and again on a phone** | Two causes. (1) On plain `http` there was no cache, so every reload re-downloaded the models — fixed, they are now kept in IndexedDB. (2) The tab may run out of memory while loading and the browser reloads it. On phones the in-browser chat model now loads only after the speech models are ready, and after 3 starts that never finished loading the app enters **safe mode** (smallest Whisper model, browser voice, no in-browser chat model) until you press *Retry full load*. For a lasting fix on a phone use cloud chat and speech in Settings. |
+| **Stuck on "Finishing up…"** | Fixed in recent versions: the in-browser chat model never started on pages with nothing slow to load. Update the package; the status line now says "Starting the in-browser chat model…" with its own progress gauge. |
 | **Microphone never starts**, `window.vad` is undefined | Your page is missing the `ort` / VAD `<script>` tags or the import map ([step 3](#3-the-page--indexhtml)). Microphone access also needs `https://` or `localhost`. |
 | **`Unsupported device: "cpu"`** | The browser build accepts only `wasm` or `webgpu`. Use `whisperDevice: 'wasm'` (`'cpu'` is auto-mapped by this package). |
 | **Kokoro never finishes loading / is very slow** | The model is 80–330 MB depending on precision, and it downloads through your server — a slow link means a long first load. Browser Kokoro on `wasm` runs on the main thread and can be very slow; prefer `webgpu`, `server-kokoro`, or the Web Speech API. |

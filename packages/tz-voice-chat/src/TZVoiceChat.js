@@ -46,7 +46,8 @@ const DEFAULT_SYSTEM_PROMPT =
  * @param {string}  [options.ttsServerUrl]      POST endpoint for server TTS. Default '/api/tts'.
  * @param {number}  [options.ttsSpeechRate]     WebSpeech rate. Default 1.
  * @param {number}  [options.ttsSpeechPitch]    WebSpeech pitch. Default 1.
- * @param {string}  [options.sttProvider]       'whisper' (in-browser, default) | 'server' (POSTs a WAV to sttServerUrl, which returns { text }).
+ * @param {string}  [options.sttProvider]       'whisper' (in-browser, default) | 'server' (POSTs a WAV to sttServerUrl, which returns { text }) | 'none'.
+ *                                         Speech recognition is never loaded when the page has no microphone API (not https:// / localhost).
  * @param {string}  [options.sttServerUrl]      Endpoint for sttProvider 'server'. Default '/api/stt'.
  * @param {string}  [options.whisperModel]      HuggingFace model id. Default 'onnx-community/whisper-tiny.en'.
  * @param {string}  [options.whisperDtype]      'q4'|'q8'|'fp32'. Default 'q8'.
@@ -133,15 +134,19 @@ export function TZVoiceChat({
   // ── Device enumeration ───────────────────────────────────────────────────
   // Re-enumerate when micEnabled changes so labels appear after permission grant.
   useEffect(() => {
+    // navigator.mediaDevices does not exist on pages that are not a secure context (plain http
+    // on a network address): the microphone is simply unavailable, the rest must keep working.
+    const md = navigator.mediaDevices;
+    if (!md) return undefined;
     async function enumerate() {
       try {
-        const all = await navigator.mediaDevices.enumerateDevices();
+        const all = await md.enumerateDevices();
         setDevices(all.filter(d => d.kind === 'audioinput'));
       } catch (_) {}
     }
     enumerate();
-    navigator.mediaDevices.addEventListener('devicechange', enumerate);
-    return () => navigator.mediaDevices.removeEventListener('devicechange', enumerate);
+    md.addEventListener('devicechange', enumerate);
+    return () => md.removeEventListener('devicechange', enumerate);
   }, [micEnabled]);
 
   // ── Model / worker initialisation ────────────────────────────────────────
@@ -183,7 +188,10 @@ export function TZVoiceChat({
 
         if (cancelled) return;
 
-        if (sttProvider === 'server') {
+        // Without navigator.mediaDevices (plain-http pages) there is no microphone, so speech recognition could
+        // never be used: skip downloading and starting Whisper (saves bandwidth and, on phones, memory).
+        const noMic = typeof navigator === 'undefined' || !navigator.mediaDevices;
+        if (sttProvider === 'server' || sttProvider === 'none' || noMic) {
           // Cloud STT: nothing to load here; audio is posted to the server on each utterance.
           whisperWorkerRef.current = null;
           setProgress(p => ({ ...p, whisper: 1 }));
@@ -345,6 +353,11 @@ export function TZVoiceChat({
    */
   async function startListening() {
     setError(null);
+    if (!navigator.mediaDevices) {
+      setError('The microphone is unavailable: browsers only allow it on https:// pages or on localhost. ' +
+        'You can still type messages; for voice, open this page over HTTPS.');
+      return;
+    }
     if (statusRef.current === STATES.SPEAKING) {
       ttsQueueRef.current?.cancel();
       abortControllerRef.current?.abort();
@@ -444,6 +457,8 @@ export function TZVoiceChat({
     transcript,
     /** Partial assistant response being streamed, or null. */
     streamingMessage,
+    /** False when the browser exposes no microphone API (page is not https:// or localhost). */
+    micAvailable: typeof navigator !== 'undefined' && !!navigator.mediaDevices,
     /** Whether the microphone is currently open. */
     micEnabled,
     /** Open the microphone and start the VAD → STT → AI → TTS pipeline. */

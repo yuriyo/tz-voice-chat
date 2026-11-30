@@ -2,6 +2,9 @@
 // Used when no server-side API key is configured.
 // Loads transformers.js from self-hosted vendor copy; no CDN requests.
 
+import { createProgressAggregator } from '../modules/progress.js';
+import { installModelCache } from '../modules/idbCache.js';
+
 let generator = null;
 let HFTextStreamer = null;
 
@@ -15,6 +18,7 @@ self.onmessage = async (event) => {
       );
       // Route all model downloads through our own server proxy.
       env.remoteHost = modelProxyUrl || '/api/models/';
+      installModelCache(env);
       if (env?.backends?.onnx?.wasm) env.backends.onnx.wasm.wasmPaths = '/vendor/transformers/';
       HFTextStreamer = TextStreamer;
       generator = await pipeline(
@@ -22,9 +26,7 @@ self.onmessage = async (event) => {
         'HuggingFaceTB/SmolLM2-360M-Instruct',
         {
           dtype: 'q4',
-          progress_callback: ({ status, progress } = {}) => {
-            self.postMessage({ type: 'progress', status, progress: (progress ?? 0) / 100 });
-          },
+          progress_callback: createProgressAggregator((progress) => self.postMessage({ type: 'progress', progress })),
         }
       );
       self.postMessage({ type: 'ready' });

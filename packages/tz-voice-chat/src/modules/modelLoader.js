@@ -1,3 +1,6 @@
+import { createProgressAggregator } from './progress.js';
+import { installModelCache } from './idbCache.js';
+
 export async function loadModels(onProgress, {
   dtype = 'q8',
   device = 'cpu',
@@ -7,6 +10,7 @@ export async function loadModels(onProgress, {
   // Only Kokoro is loaded here on the main thread.
   const { env: tfEnv } = await import(/* @vite-ignore */ '/vendor/transformers/transformers.min.js');
   tfEnv.remoteHost = modelProxyUrl;
+  installModelCache(tfEnv); // plain-http pages have no Cache API: keep models in IndexedDB instead
   if (tfEnv?.backends?.onnx?.wasm) tfEnv.backends.onnx.wasm.wasmPaths = '/vendor/transformers/';
   if (tfEnv?.onnx) tfEnv.onnx.logSeverityLevel = 3;
 
@@ -19,13 +23,8 @@ export async function loadModels(onProgress, {
     resolvedDtype = 'fp32';
   }
 
-  let maxFraction = 0;
-  const progressCb = (data) => {
-    if (typeof data?.progress === 'number') {
-      maxFraction = Math.max(maxFraction, data.progress / 100);
-      onProgress?.('kokoro', Math.min(0.99, maxFraction));
-    }
-  };
+  // One smooth, monotonic fraction across all downloaded files (reset when we retry on another device).
+  let progressCb = createProgressAggregator((f) => onProgress?.('kokoro', f));
 
   async function tryLoad(dev, dt) {
     return KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-ONNX', {
@@ -41,7 +40,7 @@ export async function loadModels(onProgress, {
   } catch (err) {
     if (device !== 'wasm') {
       console.warn(`[modelLoader] Kokoro on "${device}" failed (${err?.message}) — falling back to WASM.`);
-      maxFraction = 0;
+      progressCb = createProgressAggregator((f) => onProgress?.('kokoro', f));
       kokoro = await tryLoad('wasm', dtype);
     } else {
       throw err;
