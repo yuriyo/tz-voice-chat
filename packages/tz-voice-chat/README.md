@@ -1,5 +1,9 @@
 # tz-voice-chat
 
+**[▶ Live demo](https://yuriyo.github.io/tz-voice-chat/)** · [npm](https://www.npmjs.com/package/tz-voice-chat) · [GitHub](https://github.com/yuriyo/tz-voice-chat) · [Releases](https://github.com/yuriyo/tz-voice-chat/releases)
+
+[![npm](https://img.shields.io/npm/v/tz-voice-chat)](https://www.npmjs.com/package/tz-voice-chat) [![CI](https://github.com/yuriyo/tz-voice-chat/actions/workflows/ci.yml/badge.svg)](https://github.com/yuriyo/tz-voice-chat/actions/workflows/ci.yml) [![license](https://img.shields.io/npm/l/tz-voice-chat)](https://github.com/yuriyo/tz-voice-chat/blob/main/LICENSE)
+
 A complete **voice assistant** you can run in one command, and the building blocks to make your own:
 
 ```

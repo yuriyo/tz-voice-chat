@@ -1,5 +1,9 @@
 # Voice Assistant
 
+**[▶ Live demo](https://yuriyo.github.io/tz-voice-chat/)** · **[tz-voice-chat on npm](https://www.npmjs.com/package/tz-voice-chat)** (`npx tz-voice-chat`) · [package README](packages/tz-voice-chat/README.md)
+
+This repository holds the `tz-voice-chat` npm package (`packages/tz-voice-chat`) and a small demo app that uses it.
+
 Containerized Node + React voice assistant prototype.
 
 ## What this includes
