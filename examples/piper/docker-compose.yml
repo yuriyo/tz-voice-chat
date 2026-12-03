@@ -1,0 +1,20 @@
+# Piper text-to-speech behind the OpenAI TTS protocol, for tz-voice-chat.
+#   docker compose up -d --build        (from this folder; add -f examples/piper/docker-compose.yml elsewhere)
+# Then in tz-voice-chat → Settings → Text-to-speech → "OpenAI-compatible server":
+#   Base URL http://localhost:8000/v1 · Model and Voice: any Piper voice name, e.g. en_US-lessac-high
+# Voices download on first use into the piper-voices volume.
+services:
+  piper-openai:
+    build: .
+    container_name: piper-openai
+    ports:
+      - "8000:8000"
+    environment:
+      PIPER_DEFAULT_VOICE: en_US-lessac-medium   # used for names that are not Piper voices (alloy, tts-1…)
+    volumes:
+      - piper-voices:/voices
+    restart: unless-stopped
+
+volumes:
+  piper-voices:
+    name: piper-voices

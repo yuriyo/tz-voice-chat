@@ -112,6 +112,7 @@ export function useVoiceAssistant({ apiBase = '/api', systemPrompt } = {}) {
         cfg = {
           ttsProvider:         json.ttsProvider         || 'kokoro',
           ttsVoice:            json.ttsProvider === 'openai' ? (json.openaiTtsVoice || 'alloy')
+                                : json.ttsProvider === 'openai-compatible' ? (json.ttsCompatVoice || 'alloy')
                                 : json.ttsProvider === 'elevenlabs' ? json.elevenlabsVoiceId
                                 : json.ttsProvider === 'webspeech' ? (json.webSpeechVoice || '')
                                 : (json.kokoroVoice || 'af_bella'),

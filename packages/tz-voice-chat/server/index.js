@@ -30,6 +30,7 @@ import { createSettingsStore } from './settings.js';
 import { streamOpenAI, streamAnthropic, streamOpenAICompatible } from './chat.js';
 import { transcribeElevenLabs, synthesizeElevenLabs } from './elevenlabs.js';
 import { transcribeOpenAI } from './openai-stt.js';
+import { synthesizeOpenAICompatible, parseBaseUrl } from './openai-tts.js';
 
 /**
  * @param {object} [options]
@@ -93,6 +94,8 @@ export function createVoiceAssistantRouter({ settingsFile, defaults = {} } = {})
       kokoroVoice: o.kokoroVoice,
       openaiTtsModel: o.openaiTtsModel,
       openaiTtsVoice: o.openaiTtsVoice,
+      ttsCompatModel: o.ttsCompatModel,
+      ttsCompatVoice: o.ttsCompatVoice,
       webSpeechVoice: o.webSpeechVoice,
       webSpeechRate: o.webSpeechRate,
       webSpeechPitch: o.webSpeechPitch,
@@ -272,6 +275,28 @@ export function createVoiceAssistantRouter({ settingsFile, defaults = {} } = {})
           res.write(value);
         }
         return res.end();
+      }
+
+      if (o.ttsProvider === 'openai-compatible') {
+        const base = parseBaseUrl(o.ttsCompatBaseUrl);
+        if (!base) return res.status(400).send('The OpenAI-compatible TTS server URL is missing or invalid — fix it in Settings');
+        let out;
+        try {
+          out = await synthesizeOpenAICompatible({
+            baseUrl: base.href,
+            apiKey: o.ttsCompatApiKey,
+            model: o.ttsCompatModel || 'tts-1',
+            voice: voice || o.ttsCompatVoice || 'alloy',
+            format: o.ttsCompatFormat,
+            text,
+          });
+        } catch (err) {
+          return res.status(502).send(`Could not reach the OpenAI-compatible TTS server at ${base.origin}: ${err.cause?.code || err.message}`);
+        }
+        if (!out.ok) return res.status(out.status).send(out.body);
+        res.setHeader('Content-Type', out.contentType);
+        res.setHeader('Content-Length', String(out.audio.length));
+        return res.end(out.audio);
       }
 
       if (o.ttsProvider === 'elevenlabs') {

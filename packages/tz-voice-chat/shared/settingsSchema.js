@@ -105,6 +105,7 @@ export const SETTINGS_SCHEMA = [
           ['kokoro', 'Kokoro in the browser', LOCAL],
           ['server-kokoro', 'Kokoro on the server (needs: npm install kokoro-js)', LOCAL],
           ['webspeech', 'Browser Web Speech API (built-in voices)', LOCAL],
+          ['openai-compatible', 'OpenAI-compatible server (Piper, LocalAI, Kokoro-FastAPI… any /audio/speech)', LOCAL],
           ['openai', 'OpenAI TTS', CLOUD],
           ['elevenlabs', 'ElevenLabs', CLOUD],
         ],
@@ -124,6 +125,17 @@ export const SETTINGS_SCHEMA = [
         showWhen: { ttsProvider: 'openai' }, suggestions: ['tts-1', 'tts-1-hd', 'gpt-4o-mini-tts'] },
       { key: 'openaiTtsVoice', label: 'OpenAI voice', type: 'text', env: 'OPENAI_TTS_VOICE', default: 'alloy',
         showWhen: { ttsProvider: 'openai' }, suggestions: ['alloy', 'echo', 'fable', 'onyx', 'nova', 'shimmer'] },
+      { key: 'ttsCompatBaseUrl', label: 'TTS server base URL', type: 'text', env: 'TTS_COMPAT_BASE_URL', default: 'http://localhost:8000/v1',
+        showWhen: { ttsProvider: 'openai-compatible' }, suggestions: ['http://localhost:8000/v1', 'http://localhost:8080/v1', 'http://localhost:8880/v1'],
+        hint: 'Must serve POST /audio/speech (the OpenAI text-to-speech protocol). From inside Docker use host.docker.internal instead of localhost.' },
+      { key: 'ttsCompatModel', label: 'TTS model name', type: 'text', env: 'TTS_COMPAT_MODEL', default: 'tts-1',
+        showWhen: { ttsProvider: 'openai-compatible' }, hint: 'Exactly as the server names it — e.g. tts-1, or a Piper voice such as en_US-lessac-medium' },
+      { key: 'ttsCompatVoice', label: 'TTS voice', type: 'text', env: 'TTS_COMPAT_VOICE', default: 'alloy',
+        showWhen: { ttsProvider: 'openai-compatible' }, hint: 'Voice name the server understands (alloy, af_bella, a Piper voice…)' },
+      { key: 'ttsCompatFormat', label: 'Audio format', type: 'select', env: 'TTS_COMPAT_FORMAT', default: '',
+        showWhen: { ttsProvider: 'openai-compatible' }, options: [['', 'Server default'], ['mp3', 'mp3'], ['wav', 'wav (no encoding delay)']] },
+      { key: 'ttsCompatApiKey', label: 'TTS API key (optional)', type: 'password', secret: true, env: 'TTS_COMPAT_API_KEY',
+        showWhen: { ttsProvider: 'openai-compatible' }, hint: 'Leave empty if the server needs no key (most local servers).' },
       { key: 'elevenlabsVoiceId', label: 'ElevenLabs voice ID', type: 'text', env: 'ELEVENLABS_VOICE_ID', default: '21m00Tcm4TlvDq8ikWAM',
         showWhen: { ttsProvider: 'elevenlabs' }, hint: 'Default is the premade "Rachel" voice. Copy another voice\'s ID from your ElevenLabs voice library.' },
       { key: 'elevenlabsTtsModel', label: 'ElevenLabs model', type: 'text', env: 'ELEVENLABS_TTS_MODEL', default: 'eleven_flash_v2_5',
@@ -183,6 +195,10 @@ export function computeMissing(values, secretsSet = {}) {
   if (p === 'openai-compatible') {
     if (!values.compatBaseUrl) missing.push({ key: 'compatBaseUrl', message: 'The OpenAI-compatible server URL is missing.', scope: 'chat' });
     if (!values.compatModel) missing.push({ key: 'compatModel', message: 'The model name for the OpenAI-compatible server is missing.', scope: 'chat' });
+  }
+
+  if (values.ttsProvider === 'openai-compatible' && !values.ttsCompatBaseUrl) {
+    missing.push({ key: 'ttsCompatBaseUrl', message: 'The OpenAI-compatible text-to-speech server URL is missing.', scope: 'tts' });
   }
 
   const needs = [

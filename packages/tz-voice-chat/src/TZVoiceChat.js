@@ -182,7 +182,7 @@ export function TZVoiceChat({
           ttsQueueRef.current = createTtsQueue(kokoro, { voice: ttsVoice, speed: ttsSpeed, onPlayStart });
         } else {
           // 'server-kokoro' | 'openai' — server handles synthesis, client fetches audio.
-          ttsQueueRef.current = createServerTtsQueue({ voice: ttsVoice, speed: ttsSpeed, onPlayStart, url: ttsServerUrl });
+          ttsQueueRef.current = createServerTtsQueue({ voice: ttsVoice, speed: ttsSpeed, onPlayStart, url: ttsServerUrl, onError: (msg) => setError(msg) });
           setProgress(p => ({ ...p, kokoro: 1 }));
         }
 

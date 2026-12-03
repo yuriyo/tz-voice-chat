@@ -15,6 +15,8 @@ function describeTts(c) {
   switch (c.ttsProvider) {
     case 'openai':
       return `OpenAI · ${c.openaiTtsModel} · ${c.ttsVoice}`;
+    case 'openai-compatible':
+      return `OpenAI-compatible server · ${c.ttsCompatModel} · ${c.ttsVoice}`;
     case 'elevenlabs':
       return `ElevenLabs · ${c.elevenlabsTtsModel} · ${c.ttsVoice}`;
     case 'webspeech':

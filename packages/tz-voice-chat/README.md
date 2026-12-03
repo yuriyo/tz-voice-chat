@@ -14,7 +14,7 @@ Microphone → VAD → speech-to-text → your chat logic (or an LLM) → text-t
 |---|---|---|
 | Speech-to-text | Whisper in the browser | OpenAI transcription, ElevenLabs Scribe |
 | Chat | In-browser SmolLM2 (slow and simple), any OpenAI-compatible server (Ollama, LM Studio, vLLM, on-premise) | OpenRouter, OpenAI, Anthropic (Claude), Hugging Face |
-| Text-to-speech | Kokoro (browser or server), Web Speech API | OpenAI, ElevenLabs |
+| Text-to-speech | Kokoro (browser or server), Web Speech API, any OpenAI-compatible TTS server (e.g. Piper) | OpenAI, ElevenLabs |
 
 ## Contents
 
@@ -109,7 +109,7 @@ Then open `https://192.168.1.50:4007` on the phone. The phone must trust mkcert'
         │ server-to-server — the keys are attached here
 ┌─ PROVIDERS ──────────────────────────────────────────────────────────────────────┐
 │ Chat    OpenAI · Anthropic · OpenRouter · Hugging Face · Ollama/LM Studio/vLLM   │
-│ STT     OpenAI · ElevenLabs          TTS   OpenAI · ElevenLabs · Kokoro (server) │
+│ STT     OpenAI · ElevenLabs          TTS   OpenAI · ElevenLabs · Kokoro (server) · OpenAI-compatible │
 │ Models  huggingface.co  (reached only through /models/*)                         │
 └──────────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -137,7 +137,7 @@ The browser can do speech recognition, speech synthesis and even a small LLM by 
 | **One streaming format** | Anthropic streams differently from OpenAI. The server converts every chat provider to the same OpenAI-style event stream, so the client has a single parser. |
 | **Model files** | `GET /models/*` proxies Hugging Face downloads through your origin (cacheable, mirrorable, works behind a firewall). The browser never talks to huggingface.co directly. |
 | **Runtime assets** | ONNX Runtime WASM files, the VAD model and the transformers/Kokoro bundles are loaded **by URL** at runtime, and must be same-origin. They ship inside the package (`vendor/`, about 62 MB — a ~16 MB download), and `createVendorRouter()` serves them at `/vendor/*`. Nothing is fetched from a CDN, and nothing native is installed. |
-| **Server-side speech** | `server-kokoro` runs Kokoro in Node, so browsers without WebGPU still get good TTS. OpenAI/ElevenLabs STT and TTS are proxied here too. |
+| **Server-side speech** | `server-kokoro` runs Kokoro in Node, so browsers without WebGPU still get good TTS. OpenAI/ElevenLabs STT and TTS are proxied here too, as is any OpenAI-compatible TTS server (Piper, LocalAI, Kokoro-FastAPI…). |
 | **Persistent settings** | The Settings page saves to a file; the server applies changes live (and reloads server-side Kokoro when its parameters change). |
 
 **When you don't need it:** if everything runs in the browser (Whisper + Web Speech or Kokoro on WebGPU + a `processInput` that calls your own backend) you only have to serve `/vendor/*` and the model downloads yourself. The moment you use any cloud provider, the server is what keeps the key safe.
@@ -158,7 +158,7 @@ The browser can do speech recognition, speech synthesis and even a small LLM by 
    ▼
  SENTENCE CHUNKER  small first chunk (fast first audio), then whole sentences (natural prosody)
    ▼
- TEXT-TO-SPEECH queue ── Kokoro (browser) ─ Web Speech ─ or ── POST /api/tts ──▶ server Kokoro / OpenAI / ElevenLabs
+ TEXT-TO-SPEECH queue ── Kokoro (browser) ─ Web Speech ─ or ── POST /api/tts ──▶ server Kokoro / OpenAI / ElevenLabs / compatible
    │   audio clips are trimmed of silence and played back to back
    │   → timing "tts" = first sentence queued → audio starts
    ▼
@@ -208,7 +208,7 @@ tz-voice-chat
 ├── Server (import from 'tz-voice-chat/server')
 │   ├── createVoiceAssistantRouter()   Express router: /config /settings /stats /chat /stt /tts /models/*
 │   │   ├── settings store      defaults < env < options < saved file; secrets stay server-side
-│   │   └── adapters            chat (OpenAI-compatible · Anthropic) · stt (OpenAI · ElevenLabs) · tts (Kokoro · OpenAI · ElevenLabs)
+│   │   └── adapters            chat (OpenAI-compatible · Anthropic) · stt (OpenAI · ElevenLabs) · tts (Kokoro · OpenAI · OpenAI-compatible · ElevenLabs)
 │   └── createVendorRouter()           /vendor/* — ONNX runtime, VAD, transformers, Kokoro (from node_modules)
 │
 └── CLI  `tz-voice-chat`   server + vendor assets + prebuilt web page, in one command
@@ -560,7 +560,7 @@ The pipeline hook. Returns the state and controls below. Option changes re-initi
 | `whisperModel` | `'onnx-community/whisper-tiny.en'` | Hugging Face model id |
 | `whisperDtype` | `'q8'` | `'q4'` · `'q8'` · `'fp16'` · `'fp32'` (q4/q8 are promoted to fp32 on WebGPU) |
 | `whisperDevice` | `'wasm'` | `'wasm'` (CPU) or `'webgpu'` (`'cpu'` is accepted as an alias for `'wasm'`) |
-| `ttsProvider` | `'server-kokoro'` | `'kokoro'` (browser) · `'server-kokoro'` · `'openai'` · `'elevenlabs'` · `'webspeech'`; every value except `kokoro` and `webspeech` posts to `ttsServerUrl` |
+| `ttsProvider` | `'server-kokoro'` | `'kokoro'` (browser) · `'server-kokoro'` · `'openai'` · `'openai-compatible'` · `'elevenlabs'` · `'webspeech'`; every value except `kokoro` and `webspeech` posts to `ttsServerUrl` |
 | `ttsVoice` | `'af_bella'` | Voice name / id for the provider |
 | `ttsSpeed` | `1` | Kokoro speech-rate multiplier |
 | `ttsServerUrl` | `'/api/tts'` | POST `{ text, voice }` → audio |
@@ -620,11 +620,25 @@ The Settings page. `onSaved` receives the saved result (call `reload()` there); 
 | `GET /settings/export` | Every setting **including secrets**, as a download |
 | `POST /chat` | Body `{ messages }` → OpenAI-style SSE stream for any configured chat provider |
 | `POST /stt` | Body: a WAV file → `{ text }` (OpenAI or ElevenLabs) |
-| `POST /tts` | Body `{ text, voice? }` → audio (Kokoro WAV, or MP3 from OpenAI/ElevenLabs) |
+| `POST /tts` | Body `{ text, voice? }` → audio (Kokoro WAV, or MP3/WAV from OpenAI, ElevenLabs or a compatible server) |
 | `GET /models/*` | Hugging Face model-file proxy |
 | `GET /stats` | Server memory (`rss`, `heapUsed`) |
 
 Also: `OPENAI_BASE_URL`, `ANTHROPIC_BASE_URL`, `ELEVENLABS_BASE_URL` override the vendor endpoints (proxies, gateways, test doubles).
+
+### Text-to-speech from your own server (Piper and others)
+
+Choose **OpenAI-compatible server** under Text-to-speech and point it at any server that implements the OpenAI `POST /v1/audio/speech` protocol: the app sends `{ model, input, voice, response_format }` and plays back the audio that comes back. LocalAI and Kokoro-FastAPI speak this protocol, and so can an on-premise gateway (openedai-speech did too, but its README says it is obsolete and no longer updated). Set the base URL (for example `http://localhost:8000/v1`), the model name and the voice exactly as that server names them.
+
+[Piper](https://github.com/OHF-Voice/piper1-gpl) has its own `/synthesize` API rather than the OpenAI one, so it cannot be used directly. The repository ships a ready-made adapter in [`examples/piper`](https://github.com/yuriyo/tz-voice-chat/tree/main/examples/piper): a `Dockerfile`, a `docker-compose.yml` and one Python file that serves `POST /v1/audio/speech` and downloads each voice the first time it is used.
+
+```sh
+docker compose -f examples/piper/docker-compose.yml up -d --build
+```
+
+(or without Compose: `docker build -t piper-openai examples/piper && docker run -d --name piper-openai -p 8000:8000 -v piper-voices:/voices piper-openai`.)
+
+Nothing is downloaded at start: the first request for a voice downloads it (60–140 MB, a few seconds) into the volume and uses it, and every later request or restart is instant. Any [Piper voice](https://rhasspy.github.io/piper-samples) name works, and `GET /v1/models` lists them all. Then choose the "OpenAI-compatible server" provider with base URL `http://localhost:8000/v1` and a voice name from `GET /v1/models` as both model and voice, for example `en_US-lessac-high`. Piper and its espeak-ng phonemizer are GPL-licensed: they are installed when you build that image and run as a separate service, and nothing from them ships in this package. The example is not part of the npm package. From inside Docker use `host.docker.internal` instead of `localhost`.
 
 ### Settings reference
 
@@ -673,6 +687,11 @@ Every setting can be set as an environment variable (initial value) or on the Se
 | `kokoroDevice` | `KOKORO_DEVICE` | `cpu` | `cpu` |
 | `openaiTtsModel` | `OPENAI_TTS_MODEL` | `tts-1` |  |
 | `openaiTtsVoice` | `OPENAI_TTS_VOICE` | `alloy` |  |
+| `ttsCompatBaseUrl` | `TTS_COMPAT_BASE_URL` | `http://localhost:8000/v1` | Used when `ttsProvider` is `openai-compatible`. Must serve `POST /audio/speech`. |
+| `ttsCompatModel` | `TTS_COMPAT_MODEL` | `tts-1` | Model name exactly as the server calls it (for Piper-style servers often the voice name). |
+| `ttsCompatVoice` | `TTS_COMPAT_VOICE` | `alloy` |  |
+| `ttsCompatFormat` | `TTS_COMPAT_FORMAT` | — | `mp3`, `wav` or blank for the server default. |
+| `ttsCompatApiKey` | `TTS_COMPAT_API_KEY` | — | Secret. Leave empty if the server needs no key. |
 | `elevenlabsVoiceId` | `ELEVENLABS_VOICE_ID` | `21m00Tcm4TlvDq8ikWAM` | Default is the premade "Rachel" voice. Copy another voice's ID from your ElevenLabs voice library. |
 | `elevenlabsTtsModel` | `ELEVENLABS_TTS_MODEL` | `eleven_flash_v2_5` | Flash is the lowest latency — best for voice chat |
 | `webSpeechVoice` | `WEBSPEECH_VOICE` | — | Exact voice name; blank = browser default |

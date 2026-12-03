@@ -1,6 +1,6 @@
 import { trimSilence } from './audioUtils.js';
 
-export function createServerTtsQueue({ voice = '', speed = 1, onPlayStart, url = '/api/tts' } = {}) {
+export function createServerTtsQueue({ voice = '', speed = 1, onPlayStart, onError, url = '/api/tts' } = {}) {
   const ctx = new AudioContext();
   const queue = [];
   let playing = false;
@@ -38,7 +38,7 @@ export function createServerTtsQueue({ voice = '', speed = 1, onPlayStart, url =
     playing = true;
     while (queue.length > 0) {
       const item = queue.shift();
-      try { await playBuffer(await item); } catch (err) { console.error('[ServerTTS]', err); }
+      try { await playBuffer(await item); } catch (err) { console.error('[ServerTTS]', err); onError?.(err?.message || 'Text-to-speech failed.'); }
     }
     playing = false;
   }
