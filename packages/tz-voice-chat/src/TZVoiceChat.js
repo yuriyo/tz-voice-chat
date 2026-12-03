@@ -6,6 +6,7 @@ import { createServerTtsQueue } from './modules/serverTtsQueue.js';
 import { createWebSpeechTtsQueue } from './modules/webSpeechTts.js';
 import { createMicVAD } from './modules/vad.js';
 import { encodeWav } from './modules/wav.js';
+import { getVendorBase } from './modules/assets.js';
 
 export const STATES = {
   IDLE: 'idle',
@@ -229,6 +230,7 @@ export function TZVoiceChat({
           dtype: whisperDtype,
           device: whisperDevice,
           modelProxyUrl,
+          vendorBase: getVendorBase(),
         });
       } catch (err) {
         if (!cancelled) {

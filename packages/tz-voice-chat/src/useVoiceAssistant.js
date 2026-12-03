@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { TZVoiceChat } from './TZVoiceChat.js';
 import { sendChatRequest } from './api/serverChat.js';
 import { createLocalChatStream } from './api/localChat.js';
+import { getVendorBase, setVendorBase } from './modules/assets.js';
+import { schemaDefaults } from '../shared/settingsSchema.js';
 
 // ── Phones, crash-loop guard, breadcrumbs ───────────────────────────────────
 // On phones the browser may kill the tab when loading the models uses too much memory, then reload
@@ -71,8 +73,14 @@ const stagedLoading = () => {
  * @param {object} [options]
  * @param {string} [options.apiBase='/api']   Where the server router is mounted.
  * @param {string} [options.systemPrompt]     Fallback system prompt (the saved setting wins).
+ * @param {boolean} [options.serverless=false] No server at all (e.g. GitHub Pages): use the in-browser defaults
+ *                                             (Whisper, Kokoro, SmolLM2) and fetch models from Hugging Face directly.
+ * @param {string} [options.vendorBase='/vendor/'] Where the browser runtime files are served from.
  */
-export function useVoiceAssistant({ apiBase = '/api', systemPrompt } = {}) {
+export function useVoiceAssistant({ apiBase = '/api', systemPrompt, serverless = false, vendorBase } = {}) {
+  // Where model files come from: the server's proxy, or Hugging Face directly when there is no server.
+  const modelsUrl = serverless ? 'https://huggingface.co/' : `${apiBase}/models/`;
+  if (vendorBase) setVendorBase(vendorBase);
   const [appLoading, setAppLoading] = useState(true);
   const [llmProgress, setLlmProgress] = useState(0);
   const [note, setNote] = useState('');
@@ -106,8 +114,12 @@ export function useVoiceAssistant({ apiBase = '/api', systemPrompt } = {}) {
       let json = null;
       let cfg = {};
       try {
-        const res = await fetch(`${apiBase}/config`);
-        json = await res.json();
+        if (serverless) {
+          json = { ...schemaDefaults(), chatProvider: 'local', chatModel: 'SmolLM2-360M-Instruct', chatReady: true, hasApiKey: false, missing: [] };
+        } else {
+          const res = await fetch(`${apiBase}/config`);
+          json = await res.json();
+        }
         setInfo(json);
         cfg = {
           ttsProvider:         json.ttsProvider         || 'kokoro',
@@ -127,11 +139,11 @@ export function useVoiceAssistant({ apiBase = '/api', systemPrompt } = {}) {
           whisperDevice:       json.whisperDevice       || 'wasm',
           kokoroDtype:         json.kokoroDtype         || 'q8',
           kokoroBrowserDevice: json.kokoroBrowserDevice || 'wasm',
-          modelProxyUrl:       `${apiBase}/models/`,
+          modelProxyUrl:       modelsUrl,
           ...(json.systemPrompt ? { systemPrompt: json.systemPrompt } : {}),
         };
       } catch (_) {
-        cfg = { ttsProvider: 'kokoro', ttsServerUrl: `${apiBase}/tts`, modelProxyUrl: `${apiBase}/models/` };
+        cfg = { ttsProvider: 'kokoro', ttsServerUrl: `${apiBase}/tts`, modelProxyUrl: modelsUrl };
       }
       if (cancelled) return;
       stage('config loaded');
@@ -207,7 +219,9 @@ export function useVoiceAssistant({ apiBase = '/api', systemPrompt } = {}) {
       if (json?.chatProvider === 'local') {
         // In-browser SmolLM2 as the AI backend (no API key needed).
         setAppLoading(true);
-        setNote('Using SmolLM2-360M-Instruct locally in your browser — slow and simple; pick a cloud model in Settings for better answers.');
+        setNote(serverless
+          ? 'Using SmolLM2-360M-Instruct locally in your browser — slow and simple. This demo runs entirely on your device; install tz-voice-chat to use cloud models.'
+          : 'Using SmolLM2-360M-Instruct locally in your browser — slow and simple; pick a cloud model in Settings for better answers.');
         const startLlm = () => {
           setLlmPhase('loading');
           stage('chat model: downloading');
@@ -235,7 +249,7 @@ export function useVoiceAssistant({ apiBase = '/api', systemPrompt } = {}) {
             }
           };
           worker.onerror = () => { setLlmPhase('error'); setAppLoading(false); };
-          worker.postMessage({ type: 'init', modelProxyUrl: `${apiBase}/models/` });
+          worker.postMessage({ type: 'init', modelProxyUrl: modelsUrl, vendorBase: getVendorBase() });
         };
         // Start the speech models now. On desktop the chat model downloads in parallel; on phones it
         // waits until the speech models are ready, so both are never being set up at the same time
@@ -266,7 +280,7 @@ export function useVoiceAssistant({ apiBase = '/api', systemPrompt } = {}) {
       llmWorkerRef.current?.terminate();
       llmWorkerRef.current = null;
     };
-  }, [apiBase, version]);
+  }, [apiBase, version, serverless]);
 
   const chat = TZVoiceChat({
     processInput: async function* (text, history, signal) {
@@ -310,16 +324,18 @@ export function useVoiceAssistant({ apiBase = '/api', systemPrompt } = {}) {
     async function poll() {
       const next = {};
       if (typeof performance !== 'undefined' && performance.memory) next.browser = performance.memory.usedJSHeapSize;
-      try {
-        const r = await fetch(`${apiBase}/stats`);
-        if (r.ok) next.server = (await r.json()).rss;
-      } catch (_) {}
+      if (!serverless) {
+        try {
+          const r = await fetch(`${apiBase}/stats`);
+          if (r.ok) next.server = (await r.json()).rss;
+        } catch (_) {}
+      }
       if (!stop) setMemory(next);
     }
     poll();
     const id = setInterval(poll, 3000);
     return () => { stop = true; clearInterval(id); };
-  }, [apiBase]);
+  }, [apiBase, serverless]);
 
   // Esc stops listening (closes the mic, cancels any in-progress response).
   const { micEnabled, stopListening } = chat;

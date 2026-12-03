@@ -25,7 +25,8 @@
   "scripts": {
     "build": "node scripts/bundle-vendor.mjs && vite build && vite build --config vite.app.config.js",
     "start": "node bin/tz-voice-chat.js",
-    "prepack": "npm run build"
+    "prepack": "npm run build",
+    "build:demo": "node scripts/build-demo.mjs"
   },
   "keywords": [
     "ai",

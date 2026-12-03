@@ -6,3 +6,4 @@ export { SettingsPanel } from './SettingsPanel.jsx';
 export { SETTINGS_SCHEMA, computeMissing } from '../shared/settingsSchema.js';
 export { sendChatRequest } from './api/serverChat.js';
 export { createLocalChatStream } from './api/localChat.js';
+export { setVendorBase } from './modules/assets.js';

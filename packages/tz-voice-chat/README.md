@@ -52,6 +52,12 @@ Open the **Settings** page (gear icon) to choose a better chat model (OpenAI, Cl
 
 ---
 
+## Try it without installing
+
+A static demo runs entirely in your browser: **https://yuriyo.github.io/tz-voice-chat/**. It uses the in-browser defaults (Whisper for speech recognition, a small SmolLM2 chat model, Kokoro for speech) and downloads about 500 MB of models from Hugging Face on the first visit; nothing is sent to any server of ours. It needs a recent desktop browser (WebGPU) and has no Settings page, cloud providers or Piper — for those run `npx tz-voice-chat`.
+
+The demo is the package's own `<VoiceAssistant serverless vendorBase="…" />` mode, built by `npm run build:demo` (in `packages/tz-voice-chat`) and published by `.github/workflows/pages.yml`. You can host the same files on any static site: `serverless` skips the `/api` server, `vendorBase` says where the `vendor/` runtime files are (default `/vendor/`; call `setVendorBase()` if you use the lower-level `TZVoiceChat` hook).
+
 ## Use it from a phone or another computer
 
 Browsers only expose the **microphone** (and **WebGPU**) to pages served over **`https://`** or from **`localhost`**. So:

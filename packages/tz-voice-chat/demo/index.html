@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>tz-voice-chat — in-browser voice assistant demo</title>
+    <meta name="description" content="Speak to an assistant that runs entirely in your browser: Whisper speech recognition, a small chat model and Kokoro text-to-speech. Nothing is sent to a server." />
+    <!-- Static demo (GitHub Pages): every path is relative to this page, so the site works under a sub-path. -->
+    <script type="importmap">
+    { "imports": { "@huggingface/transformers": "./vendor/transformers/transformers.min.js" } }
+    </script>
+    <script src="./vendor/ort/ort.wasm.min.js"></script>
+    <script src="./vendor/vad/bundle.min.js"></script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="./main.jsx"></script>
+  </body>
+</html>

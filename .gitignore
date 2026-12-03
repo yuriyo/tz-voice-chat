@@ -12,3 +12,4 @@ docker-compose.override.yml
 packages/tz-voice-chat/dist/
 packages/tz-voice-chat/dist-app/
 packages/tz-voice-chat/vendor/
+packages/tz-voice-chat/dist-demo/

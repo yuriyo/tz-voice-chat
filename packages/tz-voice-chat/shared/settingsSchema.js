@@ -152,6 +152,13 @@ export const SETTINGS_SCHEMA = [
 ];
 
 export const ALL_FIELDS = SETTINGS_SCHEMA.flatMap(g => g.fields);
+/** Every setting's default value — used by the static (serverless) demo, which has no server to ask. */
+export function schemaDefaults() {
+  const out = {};
+  for (const f of SETTINGS_SCHEMA.flatMap(g => g.fields)) if (f.default !== undefined) out[f.key] = f.default;
+  return out;
+}
+
 export const FIELD_BY_KEY = Object.fromEntries(ALL_FIELDS.map(f => [f.key, f]));
 export const SECRET_KEYS = ALL_FIELDS.filter(f => f.secret).map(f => f.key);
 

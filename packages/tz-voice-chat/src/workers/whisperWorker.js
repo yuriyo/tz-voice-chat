@@ -13,16 +13,17 @@ self.onmessage = async (event) => {
     const requested = event.data.device || 'wasm';
     const device = requested === 'cpu' ? 'wasm' : requested;
     const remoteHost = event.data.modelProxyUrl || '/api/models/';
+    const vendorBase = event.data.vendorBase || '/vendor/';
     let dtype = event.data.dtype || 'q8';
     if (device === 'webgpu' && (dtype === 'q4' || dtype === 'q8')) {
       console.warn(`[Whisper worker] dtype "${dtype}" not supported on WebGPU — using "fp32".`);
       dtype = 'fp32';
     }
     try {
-      const { pipeline, env } = await import(/* @vite-ignore */ '/vendor/transformers/transformers.min.js');
+      const { pipeline, env } = await import(/* @vite-ignore */ `${vendorBase}transformers/transformers.min.js`);
       env.remoteHost = remoteHost;
       installModelCache(env); // plain-http pages have no Cache API: keep models in IndexedDB instead
-      if (env?.backends?.onnx?.wasm) env.backends.onnx.wasm.wasmPaths = '/vendor/transformers/';
+      if (env?.backends?.onnx?.wasm) env.backends.onnx.wasm.wasmPaths = `${vendorBase}transformers/`;
       whisperPipeline = await pipeline('automatic-speech-recognition', model, {
         dtype,
         device,

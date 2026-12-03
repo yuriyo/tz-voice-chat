@@ -1,5 +1,6 @@
 import { createProgressAggregator } from './progress.js';
 import { installModelCache } from './idbCache.js';
+import { getVendorBase } from './assets.js';
 
 export async function loadModels(onProgress, {
   dtype = 'q8',
@@ -8,13 +9,13 @@ export async function loadModels(onProgress, {
 } = {}) {
   // Whisper is loaded inside the Web Worker (whisperWorker.js).
   // Only Kokoro is loaded here on the main thread.
-  const { env: tfEnv } = await import(/* @vite-ignore */ '/vendor/transformers/transformers.min.js');
+  const { env: tfEnv } = await import(/* @vite-ignore */ `${getVendorBase()}transformers/transformers.min.js`);
   tfEnv.remoteHost = modelProxyUrl;
   installModelCache(tfEnv); // plain-http pages have no Cache API: keep models in IndexedDB instead
-  if (tfEnv?.backends?.onnx?.wasm) tfEnv.backends.onnx.wasm.wasmPaths = '/vendor/transformers/';
+  if (tfEnv?.backends?.onnx?.wasm) tfEnv.backends.onnx.wasm.wasmPaths = `${getVendorBase()}transformers/`;
   if (tfEnv?.onnx) tfEnv.onnx.logSeverityLevel = 3;
 
-  const kokoroModule = await import(/* @vite-ignore */ '/vendor/kokoro/kokoro.web.js');
+  const kokoroModule = await import(/* @vite-ignore */ `${getVendorBase()}kokoro/kokoro.web.js`);
   const { KokoroTTS } = kokoroModule;
 
   let resolvedDtype = dtype;

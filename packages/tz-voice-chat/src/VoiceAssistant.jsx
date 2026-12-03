@@ -42,6 +42,9 @@ const titleCase = (s) => s.replace(/\b\w/g, (c) => c.toUpperCase());
  *
  * Props:
  *   apiBase      — where the server router is mounted. Default '/api'.
+ *   serverless   — no server (static hosting, e.g. GitHub Pages): in-browser Whisper, Kokoro and SmolLM2 only,
+ *                  models fetched from Hugging Face, no Settings page. Default false.
+ *   vendorBase   — where the browser runtime files are served from. Default '/vendor/'.
  *   title        — header text. Default 'Voice Assistant'.
  *   showInfo     — show the info card. Default true.
  *   systemPrompt — forwarded to TZVoiceChat.
@@ -49,12 +52,14 @@ const titleCase = (s) => s.replace(/\b\w/g, (c) => c.toUpperCase());
  */
 function VoiceAssistantInner({
   apiBase = '/api',
+  serverless = false,
+  vendorBase,
   title = 'Voice Assistant',
   showInfo = true,
   systemPrompt,
   className = '',
 } = {}) {
-  const { chat, info, config, memory, llmProgress, llmPhase, localLlmBlocked, loadLocalModelAnyway, note, loading, missing, warnings, safeMode, retryFullLoad, reload } = useVoiceAssistant({ apiBase, systemPrompt });
+  const { chat, info, config, memory, llmProgress, llmPhase, localLlmBlocked, loadLocalModelAnyway, note, loading, missing, warnings, safeMode, retryFullLoad, reload } = useVoiceAssistant({ apiBase, systemPrompt, serverless, vendorBase });
   const [view, setView] = useState('chat');
   const {
     status, progress, error,
@@ -93,18 +98,20 @@ function VoiceAssistantInner({
         <h1>{title}</h1>
         <span className="tz-va__header-right">
           <span className={`tz-va__chip tz-va__chip--${status}`}>{titleCase(status)}</span>
-          <button
-            type="button"
-            className={`tz-va__gear${view === 'settings' ? ' tz-va__gear--on' : ''}`}
-            aria-label="Settings"
-            title="Settings"
-            onClick={() => setView(v => (v === 'settings' ? 'chat' : 'settings'))}
-          >
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <circle cx="12" cy="12" r="3" />
-              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-            </svg>
-          </button>
+          {!serverless && (
+            <button
+              type="button"
+              className={`tz-va__gear${view === 'settings' ? ' tz-va__gear--on' : ''}`}
+              aria-label="Settings"
+              title="Settings"
+              onClick={() => setView(v => (v === 'settings' ? 'chat' : 'settings'))}
+            >
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="3" />
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+              </svg>
+            </button>
+          )}
         </span>
       </section>
 

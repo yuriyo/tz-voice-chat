@@ -1,10 +1,11 @@
+import { getVendorBase } from './assets.js';
 export async function createMicVAD({ onSpeechStart, onSpeechEnd, onError, deviceId }) {
   try {
     const { MicVAD } = window.vad;
     const vad = await MicVAD.new({
       model: 'legacy',
-      baseAssetPath: '/vendor/vad/',
-      onnxWASMBasePath: '/vendor/ort/',
+      baseAssetPath: `${getVendorBase()}vad/`,
+      onnxWASMBasePath: `${getVendorBase()}ort/`,
       additionalAudioConstraints: {
         echoCancellation: true,
         noiseSuppression: true,
