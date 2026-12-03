@@ -1,6 +1,6 @@
 {
   "name": "tz-voice-chat",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "description": "Voice assistant: React hook + UI and a ready-to-run server/CLI. VAD → Whisper STT → LLM → Kokoro/OpenAI/WebSpeech TTS, configurable from a Settings page.",
   "type": "module",
   "main": "./dist/index.cjs",
